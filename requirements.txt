@@ -1,0 +1,6 @@
+# Core Lineage Kit engines (gedcom_tools, research_engine, build_tree, hash_artifact, lineage_mcp)
+# require Python 3.10+ standard library only.
+# Optional packages below enable image montages, fuzzy Slavic matching, and browser-TLS fetching:
+Pillow>=10.0
+rapidfuzz>=3.9
+curl-cffi>=0.7
