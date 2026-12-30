@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zero-dependency SQLite FTS5 local search index for Lineage_Repo (Sprint 2).
+"""Zero-dependency SQLite FTS5 local search index for Lineage Kit (Sprint 2).
 
 Features:
 - NFKC + Latin->Cyrillic homoglyph folding (`a->а`, `c->с`, `e->е`, `i->и`, `o->о`,
@@ -10,7 +10,7 @@ Features:
   secondary `docs_trigram` (`trigram`) substring fallback for OCR/damaged tokens
   (`len >= 3`) when `unicode61` returns 0 hits.
 - Branching 6-digit Daitch-Mokotoff Soundex (`dm_codes` column) for Slavic surname
-  phonetic recall (`Коваленко`/`Коваленков`, `Шевченко`/`Шевченков`).
+  phonetic recall (`Коваленко`/`Коваленков`, `Мельник`/`Мельниченко`, `Шевчук`/`Шевчуков`).
 - Incremental rebuild via SHA-256 fingerprint & atomic SQLite DB swap.
 """
 
@@ -22,6 +22,7 @@ import hashlib
 import json
 import os
 import re
+from contextlib import closing
 import sqlite3
 import sys
 import tempfile
@@ -120,6 +121,7 @@ def normalize_slavic(text: str) -> str:
     """Fold NFKC, Latin homoglyphs, pre-1918 & Ukrainian/Russian orthographic variants."""
     nfkc = unicodedata.normalize("NFKC", text or "")
     low = nfkc.casefold().translate(NORM_TABLE)
+    low = re.sub(r"['’ʼ`]", "", low)
     low = re.sub(r"[ъь]\b", "", low)
     low = re.sub(r"[^\w\s-]", " ", low)
     return " ".join(low.split())
@@ -186,12 +188,12 @@ def compute_sources_fingerprint(data_dir: Path) -> str:
         fp = data_dir / name
         if fp.is_file():
             st = fp.stat()
-            h.update(f"{name}:{st.st_size}:{int(st.st_mtime)}|".encode("utf-8"))
+            h.update(f"{name}:{st.st_size}:{st.st_mtime_ns}|".encode("utf-8"))
     return h.hexdigest()[:16]
 
 
 def iter_records(data_dir: Path) -> list[tuple[str, str, str, str, str]]:
-    """Yield (doc_type, doc_id, title, body, meta_json) tuples from Lineage_Repo data/."""
+    """Yield (doc_type, doc_id, title, body, meta_json) tuples from Lineage Kit data/."""
     rows: list[tuple[str, str, str, str, str]] = []
 
     ev_path = data_dir / "evidence.jsonl"
@@ -289,9 +291,8 @@ def build_index(data_dir: Path, db_path: Path, force: bool = False) -> dict[str,
     fp = compute_sources_fingerprint(data_dir)
     if not force and db_path.is_file():
         try:
-            con = sqlite3.connect(str(db_path))
-            row = con.execute("SELECT value FROM meta WHERE key='fingerprint'").fetchone()
-            con.close()
+            with closing(sqlite3.connect(str(db_path))) as con:
+                row = con.execute("SELECT value FROM meta WHERE key='fingerprint'").fetchone()
             if row and row[0] == fp:
                 return {"rebuilt": False, "fingerprint": fp, "db": str(db_path)}
         except sqlite3.Error:
@@ -304,6 +305,7 @@ def build_index(data_dir: Path, db_path: Path, force: bool = False) -> dict[str,
     os.close(fd)
     tmp_path = Path(tmp_name)
     has_trigram = False
+    con: sqlite3.Connection | None = None
     try:
         con = sqlite3.connect(str(tmp_path))
         con.execute("PRAGMA journal_mode = WAL;")
@@ -367,6 +369,7 @@ def build_index(data_dir: Path, db_path: Path, force: bool = False) -> dict[str,
         con.execute("PRAGMA optimize;")
         con.commit()
         con.close()
+        con = None
         cached = _RO_CONN_CACHE.pop(str(db_path.resolve()), None)
         if cached is not None:
             try:
@@ -375,6 +378,11 @@ def build_index(data_dir: Path, db_path: Path, force: bool = False) -> dict[str,
                 pass
         _atomic_replace(tmp_path, db_path)
     except Exception:
+        if con is not None:
+            try:
+                con.close()
+            except sqlite3.Error:
+                pass
         if tmp_path.exists():
             tmp_path.unlink(missing_ok=True)
         raise
@@ -549,13 +557,13 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True)
 
     pb = sub.add_parser("build", help="Build or refresh SQLite FTS5 index from data/")
-    pb.add_argument("--data-dir", type=Path, default=Path("data"))
+    pb.add_argument("--data-dir", type=Path, default=Path(os.environ.get("LINEAGE_DATA_DIR", "data")) if (Path(os.environ.get("LINEAGE_DATA_DIR", "data")) / "family.ged").is_file() else Path("sample_data"))
     pb.add_argument("--db", type=Path, default=Path("data/cache/lineage_fts.db"))
     pb.add_argument("--force", action="store_true")
 
     ps = sub.add_parser("search", help="Query local FTS5 index and return compact JSON snippets")
     ps.add_argument("query", help="Search query (surname, village, archive, year)")
-    ps.add_argument("--data-dir", type=Path, default=Path("data"))
+    ps.add_argument("--data-dir", type=Path, default=Path(os.environ.get("LINEAGE_DATA_DIR", "data")) if (Path(os.environ.get("LINEAGE_DATA_DIR", "data")) / "family.ged").is_file() else Path("sample_data"))
     ps.add_argument("--db", type=Path, default=Path("data/cache/lineage_fts.db"))
     ps.add_argument("--type", choices=("evidence", "candidate", "lead", "scope", "log", "gazetteer"))
     ps.add_argument("--limit", type=int, default=8)

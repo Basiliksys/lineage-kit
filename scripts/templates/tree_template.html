@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: file:; object-src 'none'; base-uri 'none'; form-action 'none';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: file:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';">
 <title>Родовід — Гобелен роду</title>
 <style>
   :root {
@@ -109,20 +109,6 @@
   .seg-btn.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
   .seg-btn.active-paternal { background: var(--paternal-soft); color: var(--paternal); font-weight: 600; }
   .seg-btn.active-maternal { background: var(--maternal-soft); color: var(--maternal); font-weight: 600; }
-  .cand-ledger-btn {
-    display: inline-flex; align-items: center; gap: 6px;
-    border-color: var(--gold-border); color: var(--gold); background: var(--paper-deep);
-    font-weight: 600;
-  }
-  .cand-ledger-btn:hover { background: var(--accent-soft); border-color: var(--gold); color: var(--gold-bright); }
-  .cand-ledger-btn.active { background: var(--accent-soft); border-color: var(--gold); color: var(--gold-bright); }
-  .cand-count-pill {
-    display: inline-flex; align-items: center; justify-content: center;
-    min-width: 20px; height: 18px; padding: 0 5px; border-radius: 2px;
-    background: var(--surface-inset); border: 1px solid var(--border-strong);
-    font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink);
-  }
-  .cand-ledger-btn.active .cand-count-pill { background: var(--gold); color: #0B1510; border-color: var(--gold); }
 
   .toolbar-spacer { flex: 1; }
   .action-btn {
@@ -673,77 +659,14 @@
   .ev-contradicted, .gate-BLOCK { background: #361E20; color: #E59699; border-color: #613337; }
   .ev-family { background: var(--surface-inset); color: var(--muted); border-color: var(--border); }
 
-  .candidates-wrap { max-width: 1220px; margin: 0 auto; }
-  .cand-header-panel {
-    background: var(--surface); border: 1px solid var(--border); border-radius: 3px;
-    padding: 18px 20px 16px; margin-bottom: 20px;
-    display: flex; flex-direction: column; gap: 12px;
-  }
-  .cand-header-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px; }
-  .cand-page-title { margin: 0; font-family: var(--serif); font-size: 22px; font-weight: 700; color: var(--ink); }
-  .cand-page-desc { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; max-width: 74ch; }
-  .cand-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .cand-surname-pills { display: flex; flex-wrap: wrap; gap: 6px; }
-  .cand-chip {
-    border: 1px solid var(--border); background: var(--paper-deep); color: var(--muted);
-    font-family: var(--sans); font-size: 12px; font-weight: 500; padding: 5px 10px;
-    border-radius: 2px; cursor: pointer; white-space: nowrap; touch-action: manipulation;
-    transition: border-color .14s ease, background .14s ease, color .14s ease;
-  }
-  .cand-chip:hover { border-color: var(--gold-border); color: var(--ink); background: var(--surface-inset); }
-  .cand-chip.active { border-color: var(--gold); color: var(--gold-bright); background: var(--accent-soft); font-weight: 600; }
-  .cand-summary { font-size: 12.5px; color: var(--muted); margin-left: auto; font-variant-numeric: tabular-nums; }
-
-  .cand-cluster { margin-bottom: 24px; }
-  .cand-cluster-head {
-    display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px;
-    padding-bottom: 8px; margin-bottom: 12px;
-    border-bottom: 1px solid var(--border-strong);
-  }
-  .cand-cluster-title { margin: 0; font-family: var(--serif); font-size: 17.5px; font-weight: 700; color: var(--gold); }
-  .cand-cluster-meta { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .cand-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 14px; }
-  .cand-card {
-    background: var(--surface); border: 1px solid var(--border); border-radius: 3px;
-    padding: 15px 16px; display: flex; flex-direction: column; gap: 10px;
-    transition: border-color .14s ease, background .14s ease;
-  }
-  .cand-card:hover { border-color: var(--gold-border); background: var(--surface-inset); }
-  .cand-card.branch-paternal { border-color: var(--paternal-border); }
-  .cand-card.branch-maternal { border-color: var(--maternal-border); }
-  .cand-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
-  .cand-title-group { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; min-width: 0; }
-  .cand-title { font-family: var(--serif); font-size: 16px; font-weight: 700; color: var(--ink); line-height: 1.25; }
-  .cand-id { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; padding: 1px 5px; border: 1px solid var(--border); border-radius: 2px; background: var(--paper-deep); }
-  .cand-meta-list { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); line-height: 1.42; }
-  .cand-meta-item strong { color: var(--ink); font-weight: 600; }
-  .cand-note-line { font-size: 12.5px; color: var(--ink); opacity: 0.9; line-height: 1.45; background: var(--paper-deep); border: 1px solid var(--border); border-radius: 2px; padding: 7px 9px; }
-  .cand-ev-details { border: 1px solid var(--border); border-radius: 2px; background: var(--paper-deep); }
-  .cand-ev-details summary {
-    padding: 7px 10px; cursor: pointer; font-size: 12px; font-weight: 600; color: var(--muted);
-    list-style-position: inside; user-select: none;
-  }
-  .cand-ev-details[open] summary { border-bottom: 1px solid var(--border); color: var(--ink); }
-  .cand-ev-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
-  .cand-ev-item { font-size: 12px; color: var(--ink); line-height: 1.45; padding-bottom: 8px; border-bottom: 1px dashed rgba(154, 176, 163, 0.22); }
-  .cand-ev-item:last-child { padding-bottom: 0; border-bottom: none; }
-  .cand-ev-cite { font-weight: 600; color: var(--gold); margin-bottom: 2px; }
-  .cand-ev-dates { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; margin-bottom: 3px; }
-  .cand-ev-quote { font-style: italic; opacity: 0.92; }
-  .cand-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: auto; padding-top: 4px; }
-  .cand-copy-btn {
-    border: 1px solid var(--border); background: var(--surface-inset); color: var(--muted);
-    font-family: var(--sans); font-size: 11.5px; font-weight: 500;
-    min-height: 30px; padding: 0 10px; border-radius: 2px; cursor: pointer; white-space: nowrap; touch-action: manipulation;
-    transition: border-color .14s ease, color .14s ease, background .14s ease;
-  }
-  .cand-copy-btn:hover { border-color: var(--gold-border); color: var(--gold-bright); background: var(--accent-soft); }
-  .cand-copy-btn.primary { border-color: var(--accent-border); color: var(--accent); }
+  .candidates-wrap { max-width: 960px; margin: 0 auto; }
+  .cand-card { background: var(--surface); border: 1px solid var(--border); border-radius: 3px; padding: 16px 18px; margin-bottom: 14px; }
+  .cand-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .cand-title { font-family: var(--serif); font-size: 16.5px; font-weight: 700; color: var(--ink); }
   .cmd-row { display: flex; align-items: stretch; gap: 6px; margin-top: 8px; }
   .cand-cmd { flex: 1; font-family: Consolas, "Cascadia Mono", monospace; font-size: 11.5px; background: var(--paper-deep); border: 1px solid var(--border); border-radius: 2px; padding: 8px 10px; overflow-x: auto; color: var(--ink); }
   .copy-btn { border: 1px solid var(--border); background: var(--surface-inset); color: var(--muted); font-size: 12px; min-height: 36px; padding: 0 12px; border-radius: 2px; cursor: pointer; white-space: nowrap; touch-action: manipulation; }
   .copy-btn:hover { border-color: var(--gold); color: var(--gold); background: var(--accent-soft); }
-  @media (max-width: 820px) { .cand-grid { grid-template-columns: 1fr; } }
 
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
@@ -761,7 +684,7 @@
     .seg-btn { font-size: 11.5px; padding: 0 8px; }
     .action-btn { font-size: 11.5px; padding: 0 9px; }
     .icon-btn { min-width: 26px; font-size: 12.5px; }
-    .zoom-readout { min-width: 38px; font-size: 11.5px; }
+    .zoom-label { min-width: 38px; font-size: 11.5px; }
   }
   @media (max-width: 1120px) and (min-width: 721px) {
     .toolbar .edition-badge { display: none; }
@@ -781,7 +704,6 @@
     .toolbar .toolbar-spacer,
     .toolbar #bloom-replay,
     .toolbar #export-svg,
-    .toolbar #desk-cand-btn,
     .toolbar .zoom-controls,
     .canvas-hint,
     .tapestry-frame { display: none; }
@@ -822,11 +744,19 @@
   .search-input, input[type="search"], input[type="text"] { font-size: 16px !important; }
 }
 @media print {
-  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; box-shadow: none !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; box-shadow: none !important; animation: none !important; }
   html, body, .app, .main { height: auto !important; width: 100% !important; overflow: visible !important; background: #fff !important; color: #111 !important; }
-  .toolbar, .zoom-controls, .canvas-hint, .drawer, .lightbox, .mobile-nav, .filter-sheet { display: none !important; }
+  .toolbar, .era-ribbon, .zoom-controls, .canvas-hint, .lightbox, .mobile-bottom-nav,
+  .mobile-filter-sheet, .mobile-canvas-rail, .tapestry-frame, .tapestry-motes,
+  .bloom-veil, .kin-banner, .heraldry-backdrop, .drawer-backdrop, .drawer-close, #drawer-print { display: none !important; }
+  body:not(.print-person-card) .drawer { display: none !important; }
+  body.print-person-card .canvas-view, body.print-person-card .list-view,
+  body.print-person-card .fan-view, body.print-person-card .timeline-view,
+  body.print-person-card .insights-view, body.print-person-card .focus-view,
+  body.print-person-card .candidates-view { display: none !important; }
+  body.print-person-card .drawer { position: static !important; transform: none !important; width: 100% !important; max-width: 100% !important; border: none !important; background: #fff !important; color: #111 !important; }
   .canvas-view, .list-view { position: static !important; overflow: visible !important; background: #fff !important; }
-  .person-node, .list-card { background: #fff !important; color: #111 !important; border-color: #333 !important; }
+  .person-node, .list-card { background: #fff !important; color: #111 !important; border-color: #333 !important; break-inside: avoid; }
   .node-name, .node-sub, .node-years, .node-footer { color: #111 !important; }
   .edge-path { stroke: #444 !important; opacity: 1 !important; }
   .gen-band { color: #333 !important; border-top-color: #999 !important; }
@@ -894,10 +824,10 @@
 
   /* Compact Historical State Flags Strip on Cards */
   .node-era-strip {
-    display: flex; align-items: center; gap: 3px 4px; flex-wrap: wrap;
+    display: flex; align-items: center; gap: 4px; flex-wrap: nowrap;
     margin-top: 5px; padding-top: 5px;
     border-top: 1px dashed rgba(212, 178, 106, 0.18);
-    overflow: visible;
+    overflow: hidden;
   }
   body.theme-parchment .node-era-strip { border-top-color: rgba(143, 106, 36, 0.22); }
   .era-flag-chip {
@@ -926,8 +856,7 @@
   .seg-btn { padding: 5px 7px; font-size: 11.8px; }
   .action-btn { padding: 5px 8px; font-size: 11.8px; }
   .node-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 155px; }
-  @media (max-width: 1380px) and (min-width: 721px) {
-    .toolbar { flex-wrap: wrap; }
+  @media (max-width: 1380px) {
     .edition-badge { display: none; }
     .search-wrap { width: 124px; }
     .toolbar-spacer { display: none; }
@@ -1244,7 +1173,7 @@
   .crest-btn:hover { transform: scale(1.08); }
   .heraldry-backdrop { position: fixed; inset: 0; background: rgba(7,12,10,.76); backdrop-filter: blur(4px); z-index: 9999; display: none; align-items: center; justify-content: center; padding: 18px; }
   .heraldry-backdrop.open { display: flex; }
-  .heraldry-dialog { background: var(--panel); color: var(--ink); border: 1px solid var(--border); border-radius: 16px; max-width: 820px; width: 100%; max-height: 90vh; overflow: auto; padding: 20px 22px; box-shadow: 0 24px 64px rgba(0,0,0,.45); }
+  .heraldry-dialog { background: var(--surface); color: var(--ink); border: 1px solid var(--border); border-radius: 16px; max-width: 820px; width: 100%; max-height: 90vh; overflow: auto; padding: 20px 22px; box-shadow: 0 24px 64px rgba(0,0,0,.45); }
   .heraldry-grid { display: grid; grid-template-columns: 270px 1fr; gap: 20px; align-items: start; margin-top: 12px; }
   @media (max-width: 720px) { .heraldry-grid { grid-template-columns: 1fr; } }
   .heraldry-plate { background: #FAF6EE; border-radius: 12px; padding: 8px; border: 1px solid var(--border); }
@@ -1254,10 +1183,10 @@
   @keyframes atlasMarch { to { stroke-dashoffset: -20; } }
   @media (prefers-reduced-motion: reduce) { .atlas-arc { animation: none; } }
   .atlas-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-  .atlas-pill { background: var(--card); border: 1px solid var(--border); color: var(--ink); border-radius: 999px; padding: 5px 11px; font-size: .82rem; cursor: pointer; }
+  .atlas-pill { background: var(--surface-inset); border: 1px solid var(--border); color: var(--ink); border-radius: 999px; padding: 5px 11px; font-size: .82rem; cursor: pointer; }
   .atlas-pill:hover { border-color: var(--accent); }
   .bw-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
-  .bw-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; background: var(--card); border: 1px solid var(--border); cursor: pointer; }
+  .bw-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; background: var(--surface-inset); border: 1px solid var(--border); cursor: pointer; }
   .bw-row:hover { border-color: var(--accent); }
   .bw-roi { background: rgba(230,180,34,.2); color: #E6B422; font-weight: 700; padding: 3px 9px; border-radius: 999px; font-size: .8rem; white-space: nowrap; }
   body.theme-parchment .bw-roi { background: #FEF3C7; color: #92400E; }
@@ -1370,13 +1299,15 @@
       <button class="seg-btn" type="button" data-view="insights">Зв'язки</button>
       <button class="seg-btn" type="button" data-view="focus">Фокус</button>
       <button class="seg-btn" type="button" data-view="list">Список</button>
+      __CAND_BTN__
     </div>
 
     <div class="toolbar-spacer"></div>
-    __CAND_BTN__
     <button class="theme-btn" id="theme-toggle" type="button" title="Перемкнути тему: Смарагд і золото / Теплий пергамент" aria-label="Перемкнути тему">☀</button>
     <button class="action-btn bloom-btn" id="bloom-replay" type="button" title="Анімація зростання дерева по поколіннях">✦ Розквіт роду</button>
+    <button class="action-btn" id="print-btn" type="button" title="Друк дерева (A4)">Друк</button>
     <button class="action-btn" id="export-svg" type="button" title="Завантажити дерево як векторний SVG">SVG</button>
+    <button class="action-btn" id="help-btn" type="button" title="Гарячі клавіші (?)" aria-label="Довідка гарячих клавіш">?</button>
     <div class="zoom-controls" id="zoom-controls">
       <button class="icon-btn" id="zoom-out" type="button" title="Зменшити (−)">−</button>
       <span class="zoom-label" id="zoom-label">100%</span>
@@ -1470,7 +1401,7 @@
           <h2 id="drawer-title" class="drawer-title"></h2>
           <div id="drawer-pills" class="pill-row"></div>
         </div>
-        <button id="drawer-close" class="drawer-close" type="button" aria-label="Закрити картку">×</button>
+        <div style="display:flex;align-items:center;gap:6px"><button id="drawer-print" class="action-btn" type="button" title="Друк картки особи (A4)" style="height:34px;padding:0 10px">Друк</button><button id="drawer-close" class="drawer-close" type="button" aria-label="Закрити картку">×</button></div>
       </div>
       <div id="drawer-body" class="drawer-body"></div>
     </aside>
@@ -1502,7 +1433,7 @@
   const FAMS = Object.fromEntries(DATA.families.map(f => [f.id, f]));
   const SVG_NS = "http://www.w3.org/2000/svg";
 
-  const NODE_W = 224, NODE_H = 118, COUPLE_GAP = 34, SIB_GAP = 34, GEN_GAP = 202, PAD_X = 96, PAD_Y = 78, CREST_PAD_TOP = 156;
+  const NODE_W = 224, NODE_H = 118, COUPLE_GAP = 34, SIB_GAP = 34, GEN_GAP = 202, PAD_X = 96, PAD_Y = 78;
 
   let activeBranch = "all", activeEra = "all", searchQuery = "", selectedId = null, bloodlineSet = new Set();
   let kinshipPathSet = new Set(), kinshipLabel = "", fanRootId = DATA.root_id || (DATA.people[0] && DATA.people[0].id);
@@ -1559,9 +1490,7 @@
 
   const candCount = (DATA.candidates || []).length;
   const deskCandBtn = document.getElementById("desk-cand-btn");
-  const deskCandCount = document.getElementById("desk-cand-count");
-  if (deskCandCount) deskCandCount.textContent = String(candCount);
-  if (deskCandBtn) deskCandBtn.addEventListener("click", () => switchView("candidates"));
+  if (deskCandBtn) deskCandBtn.textContent = `Кандидати (${candCount})`;
   const mobCandBtn = document.querySelector("#mobile-bottom-nav button[data-view='candidates']");
   if (DATA.privacy_redacted && mobCandBtn) mobCandBtn.style.display = "none";
   const mobCandCount = document.getElementById("mob-cand-count");
@@ -1618,7 +1547,7 @@
 
 
   // === SPRINT 5: GROUNDED HISTORICAL STATES ENGINE (1792–2026) ===
-  const CURRENT_YEAR = 2026;
+  const CURRENT_YEAR = new Date().getFullYear();
   const ERA_DEFS = [
     { id: "plc",    name: "Річ Посполита",          short: "Річ Посп.",  icon: "flag-plc",    start: 1569, end: 1793, color: "#9E1B32" },
     { id: "ru_imp", name: "Російська імперія",      short: "Рос. імп.",  icon: "flag-ru-imp", start: 1793, end: 1917, color: "#C9A227" },
@@ -1627,8 +1556,8 @@
     { id: "pl2",    name: "Друга Річ Посполита",    short: "Польща (II)",icon: "flag-pl2",    start: 1918, end: 1939, color: "#B51A31" },
     { id: "ussr",   name: "УРСР / СРСР",            short: "УРСР/СРСР",  icon: "flag-ussr",   start: 1922, end: 1991, color: "#8B1E24" },
     { id: "ww2",    name: "Друга світова (1939–45)",short: "ДСВ 39–45",  icon: "flag-ww2",    start: 1939, end: 1945, color: "#64748B" },
-    { id: "ua",     name: "Незалежна Україна",      short: "Україна",    icon: "flag-ua",     start: 1991, end: 2026, color: "#0057B7" },
-    { id: "pl",     name: "Польща (після 1944)",    short: "Польща",     icon: "flag-pl",     start: 1944, end: 2026, color: "#DC143C" }
+    { id: "ua",     name: "Незалежна Україна",      short: "Україна",    icon: "flag-ua",     start: 1991, end: CURRENT_YEAR, color: "#0057B7" },
+    { id: "pl",     name: "Польща (після 1944)",    short: "Польща",     icon: "flag-pl",     start: 1944, end: CURRENT_YEAR, color: "#DC143C" }
   ];
   const ERA_BY_ID = Object.fromEntries(ERA_DEFS.map(e => [e.id, e]));
 
@@ -1652,9 +1581,13 @@
 
   function detectRegion(p) {
     const places = [p.primary_place || "", ...(p.events || []).map(e => e.place || "")].join(" ").toLowerCase();
-    if (/перемишль|przemy|галич|львів/.test(places)) return "galicia";
-    if (/калинівк|брацлав|поділь|вінниц/.test(places)) return "podillia";
-    if (/київ|kyiv|острів|ostriv|рокитн/.test(places)) return "kyiv";
+    if (/перемишл|przemy|галич|львів|терноп|станіслав|франків|дрогобич/.test(places)) return "galicia";
+    if (/волин|житомир|луцьк|рівн|кременец|ковел|острог/.test(places)) return "volhynia";
+    if (/брацлав|тульчин|поділ|вінниц|кам['’ʼ]?янец|проскурів|хмельниц|ямпіл|могилів/.test(places)) return "podillia";
+    if (/полтав|миргород|лубн|чернігів|ніжин|батурин|прилук/.test(places)) return "left_bank";
+    if (/харків|сум|охтирк|ізюм|слобож/.test(places)) return "slobozhanshchyna";
+    if (/одес|херсон|миколаїв|катеринослав|дніпр|запоріж|тавр/.test(places)) return "south";
+    if (/київ|kyiv|канів|біл\w*\s+церкв|черкас|чигирин|уман|переяслав/.test(places)) return "kyiv";
     return "right_bank";
   }
 
@@ -1768,8 +1701,7 @@
     }
     if (up === 1 && down >= 2) {
       if (down === 2) return isF ? "племінниця" : "племінник";
-      if (down === 3) return isF ? "внучата племінниця" : "внучатий племінник";
-      return (isF ? "правнучата племінниця" : "правнучатий племінник");
+      return praPrefix(down - 3) + (isF ? "внучата племінниця" : "внучатий племінник");
     }
     if (up === down + 1) {
       const deg = { 2: "двоюрідн", 3: "троюрідн" }[down] || `${down}-юрідн`;
@@ -1782,8 +1714,8 @@
     return isF ? `родичка (${up} вгору, ${down} вниз)` : `родич (${up} вгору, ${down} вниз)`;
   }
 
-  function computeKinship(idA, idB) {
-    if (!PEOPLE[idA] || !PEOPLE[idB]) return null;
+  function computeKinship(idA, idB, _depth = 0) {
+    if (_depth > 2 || !PEOPLE[idA] || !PEOPLE[idB]) return null;
     if (idA === idB) return { label: "Та сама особа", path: [idA], edges: [], kind: "self" };
     const pA = PEOPLE[idA], pB = PEOPLE[idB];
 
@@ -1824,7 +1756,9 @@
         path: fullPath,
         edges,
         kind: "blood",
-        lca: best.cid
+        lca: best.cid,
+        up: best.up,
+        down: best.down
       };
     }
 
@@ -1860,10 +1794,10 @@
           else {
             const sIdx = nTypes.indexOf("S");
             if (sIdx === 0) {
-              const sub = computeKinship(nPath[1], idB);
+              const sub = computeKinship(nPath[1], idB, _depth + 1);
               label = `${sub ? sub.label : "родич"} ${aIsM ? "дружини" : "чоловіка"}`;
             } else if (sIdx === nTypes.length - 1) {
-              const sub = computeKinship(idA, nPath[nPath.length - 2]);
+              const sub = computeKinship(idA, nPath[nPath.length - 2], _depth + 1);
               label = `${isF ? "дружина" : "чоловік"} (${sub ? sub.label : "родича"})`;
             } else {
               label = isF ? `своячка (${nTypes.length} кроки)` : `свояк (${nTypes.length} кроки)`;
@@ -2060,8 +1994,8 @@
     const minY = Math.min(...allPts.map(pt => pt.y)), maxY = Math.max(...allPts.map(pt => pt.y));
 
     positions = {};
-    Object.entries(pos).forEach(([id, pt]) => { positions[id] = { x: pt.x - minX + PAD_X, y: pt.y - minY + CREST_PAD_TOP }; });
-    stageBounds = { w: (maxX - minX) + NODE_W + PAD_X * 2, h: (maxY - minY) + NODE_H + CREST_PAD_TOP + PAD_Y };
+    Object.entries(pos).forEach(([id, pt]) => { positions[id] = { x: pt.x - minX + PAD_X, y: pt.y - minY + PAD_Y }; });
+    stageBounds = { w: (maxX - minX) + NODE_W + PAD_X * 2, h: (maxY - minY) + NODE_H + PAD_Y * 2 };
     canvasStage.style.width = stageBounds.w + "px";
     canvasStage.style.height = stageBounds.h + "px";
     edgesLayer.setAttribute("width", String(stageBounds.w));
@@ -2074,7 +2008,7 @@
     genJumpStrip.textContent = "";
     const totalGens = maxG - minG + 1;
     for (let i = 0; i < totalGens; i++) {
-      const top = CREST_PAD_TOP + i * GEN_GAP - 30;
+      const top = PAD_Y + i * GEN_GAP - 30;
       const num = roman(i + 1);
       const subtitle = i === 0 ? " · Витоки" : i === totalGens - 1 ? " · Сучасність" : "";
       const label = `✦ Покоління ${num}${subtitle}`;
@@ -2478,7 +2412,6 @@
     currentView = view;
     document.querySelectorAll("#view-switch button").forEach(b => b.classList.toggle("active", b.dataset.view === view));
     document.querySelectorAll("#mobile-bottom-nav button").forEach(b => b.classList.toggle("active", b.dataset.view === view));
-    if (deskCandBtn) deskCandBtn.classList.toggle("active", view === "candidates");
     canvasView.style.display = view === "tree" ? "block" : "none";
     fanView.style.display = view === "fan" ? "block" : "none";
     timelineView.style.display = view === "timeline" ? "block" : "none";
@@ -2764,196 +2697,71 @@
     row.appendChild(btn); return row;
   }
 
-  function cleanGedName(raw) {
-    return String(raw || "Без імені").replace(/\//g, "").replace(/\s+/g, " ").trim();
-  }
-  function extractCandSurname(raw) {
-    const m = String(raw || "").match(/\/([^/]+)\//);
-    const s = (m ? m[1] : String(raw || "").trim().split(/\s+/).pop() || "Інші").replace(/\//g, "").trim();
-    const low = s.toLowerCase();
-    if (low.startsWith("ковал")) return "Коваленко";
-    return s || "Інші";
-  }
-  function extractSortYear(c) {
-    const pr = c.proposed || {};
-    const m = String(pr.birth_date || pr.birth_year || "").match(/\d{4}/);
-    return m ? parseInt(m[0], 10) : 9999;
-  }
-  function candStatusLabel(status) {
-    if (status === "corroborated" || status === "strongly-corroborated") return "Підтверджено (2+ дж.)";
-    if (status === "single-source") return "1 джерело";
-    if (status === "contradicted") return "Конфлікт";
-    return "Гіпотеза";
-  }
-
-  let candBranchFilter = "all";
-  let candSurnameFilter = "all";
   function renderCandidates() {
     if (!candidatesWrap) return;
     candidatesWrap.textContent = "";
-    const allCands = DATA.candidates || [], rejected = DATA.rejected_matches || [], evMap = DATA.evidence_map || {};
-    const q = (searchQuery || "").toLowerCase();
-
-    const byBranch = candBranchFilter === "all" ? allCands : allCands.filter(c => (c.branch || "other") === candBranchFilter);
-    const surnameCounts = {};
-    byBranch.forEach(c => {
-      const grp = extractCandSurname((c.proposed || {}).name);
-      surnameCounts[grp] = (surnameCounts[grp] || 0) + 1;
-    });
-    if (candSurnameFilter !== "all" && !surnameCounts[candSurnameFilter]) candSurnameFilter = "all";
-
-    const filtered = byBranch.filter(c => {
-      const pr = c.proposed || {};
-      const grp = extractCandSurname(pr.name);
-      if (candSurnameFilter !== "all" && grp !== candSurnameFilter) return false;
-      if (!q) return true;
-      const hay = [c.id, cleanGedName(pr.name), pr.birth_place, pr.place, pr.relation, pr.notes, grp].filter(Boolean).join(" ").toLowerCase();
-      return hay.includes(q);
-    });
-
-    const panel = el("div", "cand-header-panel");
-    const top = el("div", "cand-header-top");
-    top.appendChild(el("h2", "cand-page-title", "Архівна черга кандидатів"));
-    top.appendChild(el("span", "cand-summary", `Показано ${filtered.length} із ${allCands.length} записів`));
-    panel.appendChild(top);
-    panel.appendChild(el("p", "cand-page-desc", "Підтверджені архівні згадки без доведеного прямого зв'язку до основного дерева. До data/family.ged переносяться лише після підтвердження прямого родинного мосту."));
-
-    const row = el("div", "cand-filter-row");
-    const grpBtns = el("div", "seg-group");
-    [["all","Усі гілки"],["maternal","По матері"],["paternal","По батькові"]].forEach(([key, label]) => {
-      const cnt = key === "all" ? allCands.length : allCands.filter(c => (c.branch || "other") === key).length;
-      const b = el("button", `seg-btn${candBranchFilter === key ? " active" : ""}`, `${label} (${cnt})`);
-      b.type = "button";
-      b.addEventListener("click", () => { candBranchFilter = key; candSurnameFilter = "all"; renderCandidates(); });
-      grpBtns.appendChild(b);
-    });
-    row.appendChild(grpBtns);
-
-    const pills = el("div", "cand-surname-pills");
-    const allPill = el("button", `cand-chip${candSurnameFilter === "all" ? " active" : ""}`, `Усі роди (${byBranch.length})`);
-    allPill.type = "button";
-    allPill.addEventListener("click", () => { candSurnameFilter = "all"; renderCandidates(); });
-    pills.appendChild(allPill);
-    Object.entries(surnameCounts).sort((a, b) => b[1] - a[1]).forEach(([sn, cnt]) => {
-      const chip = el("button", `cand-chip${candSurnameFilter === sn ? " active" : ""}`, `${sn} (${cnt})`);
-      chip.type = "button";
-      chip.addEventListener("click", () => { candSurnameFilter = sn; renderCandidates(); });
-      pills.appendChild(chip);
-    });
-    row.appendChild(pills);
-    panel.appendChild(row);
-    candidatesWrap.appendChild(panel);
-
-    if (!filtered.length) {
+    const cands = DATA.candidates || [], rejected = DATA.rejected_matches || [], evMap = DATA.evidence_map || {};
+    if (!cands.length) {
       const box = el("div", "cand-card");
-      box.appendChild(el("div", "cand-title", q ? "За вашим запитом кандидатів не знайдено" : "Черга кандидатів порожня"));
-      box.appendChild(el("p", "empty-state", "Скиньте фільтр або введіть інший запит. Нові знахідки додаються через scripts/research_engine.py stage."));
+      box.appendChild(el("div", "cand-title", "Черга кандидатів порожня"));
+      box.appendChild(el("p", "empty-state", "Нові знахідки з архівів спершу потрапляють сюди через scripts/research_engine.py stage, проходять Verification Gate і лише після підтвердження переносяться у data/family.ged."));
       candidatesWrap.appendChild(box);
     } else {
-      const clusters = {};
-      filtered.forEach(c => {
-        const sn = extractCandSurname((c.proposed || {}).name);
-        (clusters[sn] = clusters[sn] || []).push(c);
-      });
-      Object.entries(clusters).sort((a, b) => b[1].length - a[1].length).forEach(([sn, items]) => {
-        items.sort((a, b) => extractSortYear(a) - extractSortYear(b));
-        const sec = el("section", "cand-cluster");
-        const ch = el("div", "cand-cluster-head");
-        ch.appendChild(el("h3", "cand-cluster-title", `Рід ${sn}`));
-        ch.appendChild(el("span", "cand-cluster-meta", `${items.length} запис.`));
-        sec.appendChild(ch);
+      cands.forEach(c => {
+        const card = el("div", "cand-card");
+        const head = el("div", "cand-head"), pr = c.proposed || {};
+        head.appendChild(el("div", "cand-title", `${c.id} — ${pr.name || "Без імені"}`));
+        const badges = el("div", "pill-row"); badges.style.marginTop = "0";
+        badges.appendChild(el("span", `ev-badge ev-${c.status || "hypothesis"}`, c.status || "hypothesis"));
+        const g = (c.gate_result && c.gate_result.verdict) || "PENDING";
+        badges.appendChild(el("span", `ev-badge gate-${g}`, `Gate: ${g}`));
+        badges.appendChild(el("span", "pill", `Незалежних груп: ${c.distinct_groups || 0}`));
+        head.appendChild(badges); card.appendChild(head);
 
-        const grid = el("div", "cand-grid");
-        items.forEach(c => {
-          const pr = c.proposed || {};
-          const br = c.branch || "other";
-          const card = el("article", `cand-card branch-${br}`);
+        const metaRow = el("div", "rel-chips");
+        if (c.target_id && PEOPLE[c.target_id]) {
+          const jump = el("button", "rel-chip", `Ціль: ${PEOPLE[c.target_id].name} (${c.target_id})`);
+          jump.type = "button";
+          jump.addEventListener("click", () => { switchView("tree"); selectPerson(c.target_id, true); });
+          metaRow.appendChild(jump);
+        }
+        const meta = [c.kind && `Тип: ${c.kind}`, c.branch && `Гілка: ${c.branch}`, pr.relation && `Зв'язок: ${pr.relation}`, (pr.birth_date || pr.birth_year) && `Нар.: ${pr.birth_date || pr.birth_year}`, (pr.birth_place || pr.place) && `Місце: ${pr.birth_place || pr.place}`].filter(Boolean);
+        if (meta.length) card.appendChild(el("div", "node-sub", meta.join(" · ")));
+        if (metaRow.children.length) { metaRow.style.marginTop = "8px"; card.appendChild(metaRow); }
 
-          const head = el("div", "cand-head");
-          const tg = el("div", "cand-title-group");
-          tg.appendChild(el("div", "cand-title", cleanGedName(pr.name)));
-          tg.appendChild(el("span", "cand-id", c.id));
-          head.appendChild(tg);
-          const badges = el("div", "pill-row"); badges.style.marginTop = "0";
-          badges.appendChild(el("span", `ev-badge ev-${c.status || "hypothesis"}`, candStatusLabel(c.status)));
-          head.appendChild(badges);
-          card.appendChild(head);
-
-          const meta = el("div", "cand-meta-list");
-          if (pr.birth_date || pr.birth_year) {
-            const d = el("div", "cand-meta-item");
-            d.appendChild(el("strong", "", "Рік / дата: "));
-            d.appendChild(document.createTextNode(pr.birth_date || pr.birth_year));
-            meta.appendChild(d);
-          }
-          if (pr.birth_place || pr.place) {
-            const pl = el("div", "cand-meta-item");
-            pl.appendChild(el("strong", "", "Місце: "));
-            pl.appendChild(document.createTextNode(pr.birth_place || pr.place));
-            meta.appendChild(pl);
-          }
-          if (pr.relation) {
-            const rl = el("div", "cand-meta-item");
-            rl.appendChild(el("strong", "", "Контекст: "));
-            rl.appendChild(document.createTextNode(pr.relation));
-            meta.appendChild(rl);
-          }
-          const g = (c.gate_result && c.gate_result.verdict) || "PENDING";
-          const gl = el("div", "cand-meta-item");
-          gl.appendChild(el("strong", "", "Гілка: "));
-          gl.appendChild(document.createTextNode(`${branchLabel(br)} · Gate: ${g} · Незалежних груп: ${c.distinct_groups || 0}`));
-          meta.appendChild(gl);
-          card.appendChild(meta);
-
-          if (c.target_id && PEOPLE[c.target_id]) {
-            const jump = el("button", "rel-chip", `До особи в дереві: ${cleanGedName(PEOPLE[c.target_id].name)} (${c.target_id})`);
-            jump.type = "button";
-            jump.addEventListener("click", () => { switchView("tree"); selectPerson(c.target_id, true); });
-            card.appendChild(jump);
-          }
-          if (pr.notes) card.appendChild(el("div", "cand-note-line", pr.notes));
-
-          const evIds = c.evidence_ids || [];
-          if (evIds.length) {
-            const det = el("details", "cand-ev-details");
-            det.appendChild(el("summary", "", `Архівні витяги (${evIds.length})`));
-            const body = el("div", "cand-ev-body");
-            evIds.forEach(eid => {
-              const ev = evMap[eid]; if (!ev) return;
-              const it = el("div", "cand-ev-item");
-              it.appendChild(el("div", "cand-ev-cite", `${eid} — ${ev.repository || ""} ${ev.citation || ""}`));
-              if (ev.date_old_style || ev.date_new_style) {
-                it.appendChild(el("div", "cand-ev-dates", `ст. ст.: ${ev.date_old_style || "—"} | н. ст.: ${ev.date_new_style || "—"}`));
-              }
-              if (ev.verbatim_quote) it.appendChild(el("div", "cand-ev-quote", ev.verbatim_quote));
-              body.appendChild(it);
-            });
-            det.appendChild(body);
-            card.appendChild(det);
-          }
-
-          const actions = el("div", "cand-actions");
-          const pBtn = el("button", "cand-copy-btn primary", "Копіювати promote");
-          pBtn.type = "button";
-          pBtn.addEventListener("click", () => copyTextSafe(`.\\\.venv\\Scripts\\python.exe scripts/research_engine.py promote ${c.id} --confirm`, pBtn));
-          const rBtn = el("button", "cand-copy-btn", "Копіювати reject");
-          rBtn.type = "button";
-          rBtn.addEventListener("click", () => copyTextSafe(`.\\\.venv\\Scripts\\python.exe scripts/research_engine.py reject ${c.id} --reason "омонім / не підтверджено"`, rBtn));
-          actions.appendChild(pBtn);
-          actions.appendChild(rBtn);
-          card.appendChild(actions);
-
-          grid.appendChild(card);
-        });
-        sec.appendChild(grid);
-        candidatesWrap.appendChild(sec);
+        const checks = (c.gate_result && c.gate_result.checks) || [];
+        if (checks.length) {
+          const cSec = el("div", "section"); cSec.appendChild(el("h3", "", "Зауваження Verification Gate"));
+          checks.forEach(ch => cSec.appendChild(el("div", "note-box", `[${ch.level}] (${ch.rule}) ${ch.message}`)));
+          card.appendChild(cSec);
+        }
+        const evIds = c.evidence_ids || [];
+        if (evIds.length) {
+          const eSec = el("div", "section"); eSec.appendChild(el("h3", "", "Докази (data/evidence.jsonl)"));
+          const tl = el("div", "timeline");
+          evIds.forEach(eid => {
+            const ev = evMap[eid]; if (!ev) return;
+            const item = el("div", "tl-item");
+            const eh = el("div", "tl-head");
+            eh.appendChild(el("span", "tl-label", `${eid} · ${ev.repository || ""} ${ev.citation || ""}`));
+            eh.appendChild(el("span", "pill", `grp: ${ev.independence_group || ""}`));
+            item.appendChild(eh);
+            if (ev.date_old_style || ev.date_new_style) item.appendChild(el("div", "tl-meta", `ст. ст.: ${ev.date_old_style || "—"} | н. ст.: ${ev.date_new_style || "—"}`));
+            if (ev.verbatim_quote) item.appendChild(el("div", "tl-note", ev.verbatim_quote));
+            tl.appendChild(item);
+          });
+          eSec.appendChild(tl);
+          card.appendChild(eSec);
+        }
+        card.appendChild(makeCmdRow(`.\\\.venv\\Scripts\\python.exe scripts/research_engine.py promote ${c.id} --confirm`));
+        card.appendChild(makeCmdRow(`.\\\.venv\\Scripts\\python.exe scripts/research_engine.py reject ${c.id} --reason "омонім / не підтверджено"`));
+        candidatesWrap.appendChild(card);
       });
     }
-
     if (rejected.length) {
       const det = el("details", "raw-block"); det.style.marginTop = "16px";
       det.appendChild(el("summary", "", `Відхилені омоніми (${rejected.length})`));
-      rejected.forEach(r => { const rowEl = el("div", "note-box", `${r.candidate_id} — ${r.name || ""} (${r.birth_year || "?"}) — ${r.reason || ""}`); rowEl.style.margin = "8px"; det.appendChild(rowEl); });
+      rejected.forEach(r => { const row = el("div", "note-box", `${r.candidate_id} — ${r.name || ""} (${r.birth_year || "?"}) — ${r.reason || ""}`); row.style.margin = "8px"; det.appendChild(row); });
       candidatesWrap.appendChild(det);
     }
   }
@@ -2964,8 +2772,9 @@
     svg.setAttribute("width", String(stageBounds.w));
     svg.setAttribute("height", String(stageBounds.h));
     svg.setAttribute("viewBox", `0 0 ${stageBounds.w} ${stageBounds.h}`);
+    const isLight = document.body.classList.contains("theme-parchment");
     const bg = document.createElementNS(SVG_NS, "rect");
-    bg.setAttribute("width", "100%"); bg.setAttribute("height", "100%"); bg.setAttribute("fill", "#0B1510");
+    bg.setAttribute("width", "100%"); bg.setAttribute("height", "100%"); bg.setAttribute("fill", isLight ? "#F4EDE1" : "#0B1510");
     svg.appendChild(bg);
 
     genMeta.forEach(g => {
@@ -2991,18 +2800,18 @@
       const rect = document.createElementNS(SVG_NS, "rect");
       rect.setAttribute("x", String(pt.x)); rect.setAttribute("y", String(pt.y));
       rect.setAttribute("width", String(NODE_W)); rect.setAttribute("height", String(NODE_H));
-      rect.setAttribute("rx", "2"); rect.setAttribute("fill", "#122019");
+      rect.setAttribute("rx", "2"); rect.setAttribute("fill", isLight ? "#FFFDF8" : "#122019");
       rect.setAttribute("stroke", p.sex === "M" ? "#355D6E" : p.sex === "F" ? "#663B45" : "#2C4337");
       rect.setAttribute("stroke-width", "1.2"); g.appendChild(rect);
       const nm = document.createElementNS(SVG_NS, "text");
       nm.setAttribute("x", String(pt.x + 12)); nm.setAttribute("y", String(pt.y + 27));
       nm.setAttribute("font-family", "Georgia, serif"); nm.setAttribute("font-weight", "700");
-      nm.setAttribute("font-size", "12"); nm.setAttribute("fill", "#EFE8D8"); nm.textContent = p.name;
+      nm.setAttribute("font-size", "12"); nm.setAttribute("fill", isLight ? "#1D2821" : "#EFE8D8"); nm.textContent = p.name;
       g.appendChild(nm);
       const yr = document.createElementNS(SVG_NS, "text");
       yr.setAttribute("x", String(pt.x + 12)); yr.setAttribute("y", String(pt.y + 49));
       yr.setAttribute("font-family", "Segoe UI, sans-serif"); yr.setAttribute("font-size", "11");
-      yr.setAttribute("fill", "#D4B26A"); yr.textContent = yearsText(p); g.appendChild(yr);
+      yr.setAttribute("fill", isLight ? "#8F6A24" : "#D4B26A"); yr.textContent = yearsText(p); g.appendChild(yr);
       if (p.primary_place) {
         const pl = document.createElementNS(SVG_NS, "text");
         pl.setAttribute("x", String(pt.x + 12)); pl.setAttribute("y", String(pt.y + 72));
@@ -3147,7 +2956,6 @@
     searchClear.style.display = searchQuery ? "flex" : "none";
     updateFilterIndicators();
     renderNodes(); renderList();
-    if (currentView === "candidates") renderCandidates();
   }
   searchInput.addEventListener("input", e => applySearch(e.target.value));
   mobSearchInput.addEventListener("input", e => applySearch(e.target.value));
@@ -3169,7 +2977,6 @@
     });
     updateFilterIndicators();
     renderNodes(); renderList();
-    if (currentView === "candidates") renderCandidates();
   }
   document.querySelectorAll("#branch-filter button, #mob-branch-filter button").forEach(btn => {
     btn.addEventListener("click", () => applyBranch(btn.dataset.branch));
@@ -3182,15 +2989,35 @@
 
   const VIEW_HOTKEYS = { "1":"tree", "2":"focus", "3":"fan", "4":"timeline", "5":"insights", "6":"list", "7":"candidates" };
   let lastDrawerOpener = null;
+  const shortcutsModal = document.getElementById("shortcuts-modal");
+  const helpBtn = document.getElementById("help-btn");
+  const shortcutsClose = document.getElementById("shortcuts-close");
+  if (helpBtn && shortcutsModal) helpBtn.addEventListener("click", () => shortcutsModal.classList.add("open"));
+  if (shortcutsClose && shortcutsModal) shortcutsClose.addEventListener("click", () => shortcutsModal.classList.remove("open"));
+  if (shortcutsModal) shortcutsModal.addEventListener("click", e => { if (e.target === shortcutsModal) shortcutsModal.classList.remove("open"); });
+
+  const printBtn = document.getElementById("print-btn");
+  if (printBtn) printBtn.addEventListener("click", () => { document.body.classList.remove("print-person-card"); window.print(); });
+  const drawerPrintBtn = document.getElementById("drawer-print");
+  if (drawerPrintBtn) drawerPrintBtn.addEventListener("click", () => {
+    document.body.classList.add("print-person-card");
+    window.print();
+    setTimeout(() => document.body.classList.remove("print-person-card"), 500);
+  });
+
   document.addEventListener("keydown", e => {
     const tag = (document.activeElement && document.activeElement.tagName) || "";
     const inInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (document.activeElement && document.activeElement.isContentEditable);
+    const hModal = document.getElementById("heraldry-modal");
     if (e.key === "Escape") {
       if (lightbox.classList.contains("open")) closeLightbox();
+      else if (hModal && hModal.classList.contains("open")) hModal.classList.remove("open");
+      else if (shortcutsModal && shortcutsModal.classList.contains("open")) shortcutsModal.classList.remove("open");
       else if (inInput) document.activeElement.blur();
       else if (drawer.classList.contains("open")) closeDrawer();
     } else if (!inInput && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      if (e.key === "/") { e.preventDefault(); searchInput.focus(); }
+      if (e.key === "?") { e.preventDefault(); if (shortcutsModal) shortcutsModal.classList.toggle("open"); }
+      else if (e.key === "/") { e.preventDefault(); searchInput.focus(); }
       else if (e.key === "+" || e.key === "=") { zoomCentered(1.15); }
       else if (e.key === "-") { zoomCentered(0.87); }
       else if (e.key === "0") { fitToView(false); }
@@ -3654,10 +3481,15 @@
     kinCard.appendChild(el("h2", "", "Хто кому ким доводиться — Калькулятор спорідненості"));
     const form = el("div", "kin-form");
 
+    let selSeq = 0;
     const buildSelect = (lbl, curVal, onChange) => {
       const f = el("div", "kin-field");
-      f.appendChild(el("label", "", lbl));
+      const selId = "kin-sel-" + (++selSeq);
+      const labEl = el("label", "", lbl);
+      labEl.htmlFor = selId;
+      f.appendChild(labEl);
       const s = document.createElement("select");
+      s.id = selId;
       DATA.people.forEach(p => {
         const o = document.createElement("option");
         o.value = p.id;
@@ -3699,6 +3531,19 @@
         }
       });
       rBox.appendChild(chain);
+    }
+    if (res && res.kind === "blood" && res.lca && PEOPLE[res.lca]) {
+      const lcaRow = el("div", "rel-chips");
+      lcaRow.style.marginTop = "8px";
+      const genSpan = Math.abs((res.up || 0) - (res.down || 0));
+      const lcaBtn = el("button", "rel-chip", `Спільний предок (LCA): ${PEOPLE[res.lca].name} · ↑${res.up} ↓${res.down}${genSpan ? ` (різниця: ${genSpan} пок.)` : " (одне покоління)"}`);
+      lcaBtn.type = "button";
+      lcaBtn.addEventListener("click", () => {
+        switchView("tree");
+        selectPerson(res.lca, true);
+      });
+      lcaRow.appendChild(lcaBtn);
+      rBox.appendChild(lcaRow);
     }
     kinCard.appendChild(rBox);
 
@@ -3789,19 +3634,27 @@
 
     wrap.appendChild(two);
 
-    // === SPRINT 9: INTERACTIVE MIGRATION ATLAS & BRICK-WALL ROI ===
+    // === DYNAMIC ALL-UKRAINE MIGRATION ATLAS & BRICK-WALL ROI ===
     const atlasCard = el("div", "ins-card");
-    atlasCard.appendChild(el("h2", "", "Атлас міграцій роду — Поділля → Київ (1792–2007)"));
+    const allKnownYears = DATA.people.filter(p => !p.redacted).flatMap(p => [parseYearNum(p.birth_year), parseYearNum(p.death_year)]).filter(Boolean);
+    const spanLabel = allKnownYears.length ? ` (${Math.min(...allKnownYears)}–${Math.max(...allKnownYears)})` : "";
+    atlasCard.appendChild(el("h2", "", `Історико-географічний атлас роду${spanLabel}`));
     const HUBS = [
-      { id: "kalynivka", name: "Калинівка", x: 373, y: 316, re: /калинівк/i, era: "Україна", archive: "Демо-архів" },
-      { id: "komarhorod", name: "Комаргород", x: 374, y: 342, re: /(комаргород|ямп[іи]л)/i, era: "Под. губ. (Ямпільський пов.)", archive: "ДАВіО Ф.904" },
-      { id: "berezhany", name: "Бережани", x: 391, y: 361, re: /бережан/i, era: "Україна", archive: "Демо-архів" },
-      { id: "ostriv", name: "Острів", x: 468, y: 251, re: /(остр[іи]в|рокитн|біл\w*\s+церкв)/i, era: "Київська губ. (р. Рось)", archive: "ЦДІАК Ф.127" },
-      { id: "kyiv", name: "Київ", x: 475, y: 189, re: /(ки[їи]в)/i, era: "Столиця України (сучасний центр)", archive: "ЦДІАК / ДАКО" },
-      { id: "przemysl", name: "Перемишль", x: 67, y: 242, re: /(перемишл|przemy)/i, era: "Галичина / Прикордоння", archive: "AP Przemyśl" }
+      { id: "galicia", name: "Галичина", x: 145, y: 255, re: /(галич|льв[іи]в|терноп|франк[іи]в|стан[іи]слав|перемишл|przemy)/i, era: "Королівство Галичини → ЗУНР → Україна", archive: "ЦДІАЛ / ДАЛО / ДАТО" },
+      { id: "volhynia", name: "Волинь", x: 255, y: 185, re: /(волин|житомир|луцьк|р[іи]вн|кременец|острог)/i, era: "Волинська губ. → Україна", archive: "ДАЖО / ДАРО / ДАВО" },
+      { id: "podillia", name: "Поділля", x: 355, y: 315, re: /(под[іи]л|в[іи]нниц|брацлав|тульчин|кам['’ʼ]?янец|проскур[іи]в|хмельниц|ямп[іи]л)/i, era: "Подільська губ. → Україна", archive: "ДАВіО Ф.904 / ДАХмО Ф.315" },
+      { id: "kyiv", name: "Київщина", x: 465, y: 205, re: /(ки[їи]в|кан[іи]в|б[іи]л\w*\s+церкв|черкас|чигирин|уман|переяслав)/i, era: "Київська губ. → Україна", archive: "ЦДІАК Ф.127 / ДАКО" },
+      { id: "left_bank", name: "Полтавщина й Чернігівщина", x: 565, y: 210, re: /(полтав|миргород|лубн|черн[іи]г[іи]в|н[іи]жин|прилук)/i, era: "Гетьманщина → Полтавська/Чернігівська губ.", archive: "ДАПО / ДАЧО / ЦДІАК" },
+      { id: "slobozhanshchyna", name: "Слобожанщина", x: 685, y: 215, re: /(харк[іи]в|сум|охтирк|[іи]зюм|слобож)/i, era: "Слобідські полки → Харківська губ.", archive: "ДАХО / ДАСО" },
+      { id: "south", name: "Південь і Причорноморʼя", x: 545, y: 360, re: /(одес|херсон|микола[їи]в|катеринослав|дн[іи]пр|запор[іи]ж|тавр)/i, era: "Південні губернії → Україна", archive: "ДАОО / ДАДО / ДАМО" }
     ];
+    const personPlacesText = (p) => [p.primary_place || "", ...(p.events || []).map(e => e.place || "")].filter(Boolean).join(" ");
+    const birthPlaceOf = (p) => {
+      const bEv = (p.events || []).find(e => e.tag === "BIRT" && e.place);
+      return (bEv && bEv.place) || p.primary_place || "";
+    };
     const hubStats = HUBS.map(h => {
-      const matched = DATA.people.filter(p => !p.redacted && h.re.test(`${p.birth_place || ""} ${p.death_place || ""} ${(p.places || []).join(" ")}`));
+      const matched = DATA.people.filter(p => !p.redacted && h.re.test(personPlacesText(p)));
       return { ...h, count: matched.length, sample: matched.slice(0, 4) };
     });
     const svgNS = "http://www.w3.org/2000/svg";
@@ -3809,7 +3662,7 @@
     mapSvg.setAttribute("viewBox", "0 80 860 400");
     mapSvg.setAttribute("class", "atlas-svg");
     mapSvg.setAttribute("role", "img");
-    mapSvg.setAttribute("aria-label", "Карта міграцій роду між Поділлям та Києвом");
+    mapSvg.setAttribute("aria-label", "Історико-географічна карта регіонів роду");
     // Simplified Ukraine silhouette + Dnipro & Southern Buh rivers (zero-CDN inline SVG)
     const uaPath = document.createElementNS(svgNS, "path");
     uaPath.setAttribute("d", "M95,215 L145,155 L255,148 L360,152 L465,120 L570,132 L690,170 L785,220 L805,275 L740,320 L650,350 L565,375 L595,435 L520,455 L465,415 L445,380 L360,395 L295,430 L265,390 L285,345 L210,330 L125,315 L85,275 Z");
@@ -3821,12 +3674,28 @@
     dnipro.setAttribute("d", "M455,122 Q478,185 515,245 T605,315 T515,395");
     dnipro.setAttribute("fill", "none"); dnipro.setAttribute("stroke", "rgba(56,189,248,0.45)"); dnipro.setAttribute("stroke-width", "2.5");
     mapSvg.appendChild(dnipro);
-    // Migration arcs: Velyka Vulyha -> Kyiv, Yavorivka -> Velyka Vulyha, Ostriv -> Kyiv
-    const arcs = [
-      { d: "M373,316 Q392,235 475,189", stroke: "#E6B422", w: 3 },
-      { d: "M391,361 Q365,340 373,316", stroke: "#38BDF8", w: 2 },
-      { d: "M468,251 Q458,220 475,189", stroke: "#34D399", w: 2 }
-    ];
+    // Dynamically derive parent -> child inter-regional migration arcs from DATA.people
+    const hubForPerson = (p) => HUBS.find(h => h.re.test(personPlacesText(p))) || null;
+    const byPersonId = new Map(DATA.people.map(p => [p.id, p]));
+    const arcSet = new Map();
+    DATA.people.filter(p => !p.redacted).forEach(child => {
+      const chHub = hubForPerson(child);
+      if (!chHub) return;
+      (child.parents || []).forEach(pid => {
+        const par = byPersonId.get(pid);
+        if (!par || par.redacted) return;
+        const pHub = hubForPerson(par);
+        if (pHub && pHub.id !== chHub.id) {
+          const key = `${pHub.id}->${chHub.id}`;
+          if (!arcSet.has(key)) {
+            const mx = Math.round((pHub.x + chHub.x) / 2);
+            const my = Math.round(Math.min(pHub.y, chHub.y) - 34);
+            arcSet.set(key, { d: `M${pHub.x},${pHub.y} Q${mx},${my} ${chHub.x},${chHub.y}`, stroke: "#E6B422", w: 2.5 });
+          }
+        }
+      });
+    });
+    const arcs = Array.from(arcSet.values());
     arcs.forEach(a => {
       const p = document.createElementNS(svgNS, "path");
       p.setAttribute("d", a.d); p.setAttribute("class", "atlas-arc");
@@ -3863,21 +3732,24 @@
 
     // Brick-Wall & GPS Completeness Card
     const bwCard = el("div", "ins-card");
-    bwCard.appendChild(el("h2", "", "Глухі кути (Brick Walls) та архівний ROI — ДАВіО / ЦДІАК"));
+    bwCard.appendChild(el("h2", "", "Глухі кути (Brick Walls) та пріоритет архівного пошуку (ROI)"));
     const bwRows = DATA.people
-      .filter(p => !p.redacted && (!p.father_id || !p.mother_id))
+      .filter(p => !p.redacted && !p.living && (p.parents || []).length < 2)
       .map(p => {
-        const living = !p.death_year && p.birth_year && (2026 - p.birth_year) <= 105;
-        let pts = (p.birth_year ? 8 : 0) + (living ? 0 : (p.death_year ? 8 : 0))
-          + (p.birth_place ? 8 : 0) + ((p.father_id ? 10 : 0) + (p.mother_id ? 10 : 0))
-          + ((p.evidence && p.evidence.length) ? 20 : 0)
-          + ((!p.birth_year || p.birth_year >= 1918) ? 10 : 0);
-        const pct = Math.round(Math.min(100, (pts / (living ? 85 : 100)) * 100));
-        const plc = `${p.birth_place || ""} ${p.death_place || ""}`;
-        const isPodillia = /(улиг|вулиг|явор|комар|под[іи]л|в[іи]нниц|тивр|брацлав)/i.test(plc);
-        const avail = (p.birth_year && (2026 - p.birth_year) < 75) ? 0.25 : (isPodillia ? 0.90 : 0.70);
-        const roi = Math.round(100 * (0.35 * avail + 0.35 * ((100 - pct) / 100) + 0.30 * ((!p.father_id && !p.mother_id) ? 1 : 0.5)));
-        const repo = isPodillia ? "ДАВіО Ф.904 / ЦДІАК Ф.224" : (/ки[їи]в|остр/i.test(plc) ? "ЦДІАК Ф.127 / ДАКО" : "Уточнити парафію");
+        const pCount = (p.parents || []).length;
+        const bYr = parseInt(String(p.birth_year || ""), 10) || 0;
+        const dYr = parseInt(String(p.death_year || ""), 10) || 0;
+        const plc = personPlacesText(p).trim();
+        const srcCount = ((p.sources && p.sources.length) || 0) + (p.events || []).reduce((acc, e) => acc + ((e.sources && e.sources.length) || 0), 0);
+        let pts = (bYr ? 15 : 0) + (dYr ? 15 : 0)
+          + (plc ? 15 : 0) + (Math.min(2, pCount) * 10)
+          + (srcCount ? 25 : 0)
+          + ((!bYr || bYr >= 1918) ? 10 : 0);
+        const pct = Math.round(Math.min(100, pts));
+        const matchedHub = HUBS.find(h => h.re.test(plc));
+        const avail = (bYr && (CURRENT_YEAR - bYr) < 75) ? 0.25 : (matchedHub ? 0.85 : 0.70);
+        const roi = Math.round(100 * (0.35 * avail + 0.35 * ((100 - pct) / 100) + 0.30 * (pCount === 0 ? 1 : 0.5)));
+        const repo = matchedHub ? matchedHub.archive : "Державний обласний архів / ЦДІАК";
         return { p, pct, roi, repo };
       })
       .sort((a, b) => b.roi - a.roi)
@@ -3887,7 +3759,7 @@
       const row = el("div", "bw-row");
       const info = el("div", "");
       info.appendChild(el("div", "", `${p.name}${p.birth_year ? " (" + p.birth_year + ")" : ""}`));
-      info.appendChild(el("div", "hof-meta", `Повнота GPS: ${pct}% · ${p.birth_place || "місце не вказано"} · ${repo}`));
+      info.appendChild(el("div", "hof-meta", `Повнота GPS: ${pct}% · ${birthPlaceOf(p) || "місце не вказано"} · ${repo}`));
       row.appendChild(info);
       row.appendChild(el("span", "bw-roi", `ROI ${roi}`));
       row.addEventListener("click", () => selectPerson(p.id, false));
@@ -3907,7 +3779,6 @@
     crestBtn.addEventListener("click", () => heraldryModal.classList.add("open"));
     if (heraldryClose) heraldryClose.addEventListener("click", () => heraldryModal.classList.remove("open"));
     heraldryModal.addEventListener("click", e => { if (e.target === heraldryModal) heraldryModal.classList.remove("open"); });
-    document.addEventListener("keydown", e => { if (e.key === "Escape" && heraldryModal.classList.contains("open")) heraldryModal.classList.remove("open"); });
   }
 
   // === SPRINT 7: FAN CHART SVG/PNG 2x EXPORT & URL HASH DEEP-LINKING ===
@@ -4033,175 +3904,31 @@
       <button id="heraldry-close" class="action-btn" type="button" aria-label="Закрити вікно герба">✕ Закрити</button>
     </div>
     <div class="heraldry-grid">
-      <div class="heraldry-plate"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 800" width="600" height="800" role="img" aria-labelledby="crest-title crest-desc">
-  <title id="crest-title">Родовий герб — Lineage Kit (Демо-шаблон)</title>
-  <desc id="crest-desc">Український родовий герб за канонами УГТ: іспанський щит у лазуровому полі із золотим хвилястим перев'язом, золотим 16-променевим подільським сонцем, срібною підковою вухами вгору із золотим колоском, сталевим шоломом, синьо-золотим бурелетом, наметом та срібним соколом у клейноді.</desc>
-  <defs>
-    <clipPath id="shield-clip">
-      <path d="M165,285 L435,285 L435,485 C435,585 370,635 300,660 C230,635 165,585 165,485 Z"/>
-    </clipPath>
-  </defs>
-
-  <!-- Warm Archival Parchment Backdrop -->
-  <rect x="0" y="0" width="600" height="800" fill="#FAF6EE"/>
-  <rect x="18" y="18" width="564" height="764" fill="none" stroke="#D8CCB4" stroke-width="2" rx="8"/>
-  <rect x="26" y="26" width="548" height="748" fill="none" stroke="#E5DAC6" stroke-width="1" rx="4"/>
-
-  <!-- Mantling (Намет): Azure outside (#1A4B8C), Gold lining (#E6B422) -->
-  <g stroke="#14181F" stroke-width="2.5" stroke-linejoin="round">
-    <!-- Left mantling (Gold inner folds) -->
-    <path d="M270,210 C205,215 135,255 112,330 C138,315 152,332 135,370 C105,395 95,455 128,492 C142,462 168,452 165,495 C150,535 170,582 208,595 C196,558 205,530 182,502 C170,450 188,395 175,340 C190,295 228,268 275,255 Z" fill="#E6B422"/>
-    <!-- Left mantling (Azure outer acanthus) -->
-    <path d="M275,205 C195,200 115,245 92,320 C118,302 134,312 118,352 C88,378 75,442 112,482 C125,448 152,438 150,478 C134,515 148,568 188,582 C175,545 186,515 166,488 C154,435 174,380 162,328 C178,282 222,255 272,244 Z" fill="#1A4B8C"/>
-
-    <!-- Right mantling (Gold inner folds) -->
-    <path d="M330,210 C395,215 465,255 488,330 C462,315 448,332 465,370 C495,395 505,455 472,492 C458,462 432,452 435,495 C450,535 430,582 392,595 C404,558 395,530 418,502 C430,450 412,395 425,340 C410,295 372,268 325,255 Z" fill="#E6B422"/>
-    <!-- Right mantling (Azure outer acanthus) -->
-    <path d="M325,205 C405,200 485,245 508,320 C482,302 466,312 482,352 C512,378 525,442 488,482 C475,448 448,438 450,478 C466,515 452,568 412,582 C425,545 414,515 434,488 C446,435 426,380 438,328 C422,282 378,255 328,244 Z" fill="#1A4B8C"/>
-  </g>
-
-  <!-- Crest (Клейнод): Two Golden Wheat Ears + Rising Silver Falcon facing dexter (viewer's left) -->
-  <g stroke="#14181F" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
-    <!-- Left wheat ear -->
-    <path d="M275,180 Q235,140 212,95" fill="none" stroke="#E6B422" stroke-width="4"/>
-    <ellipse cx="222" cy="112" rx="6" ry="12" transform="rotate(-32 222 112)" fill="#E6B422"/>
-    <ellipse cx="234" cy="128" rx="6" ry="12" transform="rotate(-28 234 128)" fill="#E6B422"/>
-    <ellipse cx="247" cy="144" rx="6" ry="12" transform="rotate(-25 247 144)" fill="#E6B422"/>
-    <ellipse cx="214" cy="96" rx="5" ry="10" transform="rotate(-35 214 96)" fill="#E6B422"/>
-    <!-- Right wheat ear -->
-    <path d="M325,180 Q365,140 388,95" fill="none" stroke="#E6B422" stroke-width="4"/>
-    <ellipse cx="378" cy="112" rx="6" ry="12" transform="rotate(32 378 112)" fill="#E6B422"/>
-    <ellipse cx="366" cy="128" rx="6" ry="12" transform="rotate(28 366 128)" fill="#E6B422"/>
-    <ellipse cx="353" cy="144" rx="6" ry="12" transform="rotate(25 353 144)" fill="#E6B422"/>
-    <ellipse cx="386" cy="96" rx="5" ry="10" transform="rotate(35 386 96)" fill="#E6B422"/>
-
-    <!-- Silver Falcon -->
-    <!-- Far wing -->
-    <path d="M308,150 C330,115 355,82 368,62 C350,76 340,86 332,96 C348,88 358,82 364,78 C348,96 335,108 326,118 C340,112 350,108 356,105 C340,124 328,136 318,150 Z" fill="#E9EEF5"/>
-    <!-- Near wing -->
-    <path d="M292,148 C272,110 248,78 232,58 C248,74 258,84 266,94 C250,86 240,80 234,76 C250,94 262,106 272,118 C258,112 248,108 242,105 C258,124 270,138 282,152 Z" fill="#F7F9FC"/>
-    <!-- Falcon body & head facing left (heraldic dexter) -->
-    <path d="M284,178 C280,152 282,126 290,112 C284,104 282,92 292,86 C302,82 312,88 314,98 C316,108 310,116 314,132 C318,148 316,164 312,178 Z" fill="#F7F9FC"/>
-    <!-- Beak (Gold) -->
-    <path d="M284,94 L270,98 L282,104 Z" fill="#E6B422"/>
-    <!-- Eye -->
-    <circle cx="293" cy="95" r="2.2" fill="#14181F"/>
-  </g>
-
-  <!-- Steel Knight Helm turned dexter (Сталевий шолом, строго БЕЗ корони) -->
-  <g stroke="#14181F" stroke-width="2.6" stroke-linejoin="round">
-    <!-- Helm body -->
-    <path d="M258,284 C254,258 250,235 256,214 C262,194 280,184 300,184 C324,184 342,198 346,222 C350,245 344,266 340,284 Z" fill="#9AA5B4"/>
-    <!-- Light steel highlight facet -->
-    <path d="M262,282 C259,255 257,232 263,215 C268,200 282,190 296,189 L292,282 Z" fill="#C2CBD6" stroke="none"/>
-    <!-- Visor & breath slits -->
-    <path d="M255,222 L292,226 L304,236 L256,238 Z" fill="#6E7A8A"/>
-    <path d="M258,229 L294,231" stroke="#14181F" stroke-width="3.2"/>
-    <line x1="266" y1="246" x2="286" y2="248" stroke="#14181F" stroke-width="2.2"/>
-    <line x1="266" y1="254" x2="286" y2="256" stroke="#14181F" stroke-width="2.2"/>
-    <line x1="266" y1="262" x2="286" y2="264" stroke="#14181F" stroke-width="2.2"/>
-    <!-- Gold collar trim -->
-    <path d="M256,276 Q300,286 342,276 L340,285 Q300,294 258,285 Z" fill="#E6B422"/>
-  </g>
-
-  <!-- Twined Torse / Wreath (Бурелет — синьо-золотий, 6 витків) -->
-  <g stroke="#14181F" stroke-width="2.2" stroke-linejoin="round">
-    <path d="M258,184 Q266,170 275,184 Q266,192 258,184 Z" fill="#1A4B8C"/>
-    <path d="M273,183 Q282,169 292,183 Q282,191 273,183 Z" fill="#E6B422"/>
-    <path d="M289,182 Q299,168 309,182 Q299,190 289,182 Z" fill="#1A4B8C"/>
-    <path d="M306,182 Q316,168 326,182 Q316,190 306,182 Z" fill="#E6B422"/>
-    <path d="M322,183 Q332,170 341,184 Q332,192 322,183 Z" fill="#1A4B8C"/>
-  </g>
-
-  <!-- Rounded-bottom Spanish Shield (Іспанський щит УГТ) -->
-  <g clip-path="url(#shield-clip)">
-    <!-- Azure Field (Лазур) -->
-    <rect x="160" y="280" width="280" height="390" fill="#1A4B8C"/>
-
-    <!-- Golden Wavy Bend -->
-    <path d="M130,305 Q170,290 198,325 T265,392 T332,459 T399,526 T465,593 L432,626 Q392,612 365,578 T298,511 T231,444 T164,377 T100,338 Z" fill="#E6B422" stroke="#14181F" stroke-width="2.4"/>
-
-    <!-- Golden Sun -->
-    <g transform="translate(362, 368)" stroke="#14181F" stroke-width="1.6" stroke-linejoin="round">
-      <!-- 8 straight rays -->
-      <polygon points="0,-54 6,-22 -6,-22" fill="#E6B422"/>
-      <polygon points="0,54 6,22 -6,22" fill="#E6B422"/>
-      <polygon points="54,0 22,6 22,-6" fill="#E6B422"/>
-      <polygon points="-54,0 -22,6 -22,-6" fill="#E6B422"/>
-      <polygon points="38,-38 19,-11 11,-19" fill="#E6B422"/>
-      <polygon points="-38,38 -19,11 -11,19" fill="#E6B422"/>
-      <polygon points="38,38 11,19 19,11" fill="#E6B422"/>
-      <polygon points="-38,-38 -11,-19 -19,-11" fill="#E6B422"/>
-      <!-- 8 flame/wavy rays -->
-      <path d="M10,-22 Q16,-36 20,-48 Q12,-34 4,-22 Z" fill="#F2C94C"/>
-      <path d="M22,-10 Q36,-16 48,-20 Q34,-12 22,-4 Z" fill="#F2C94C"/>
-      <path d="M22,10 Q36,16 48,20 Q34,12 22,4 Z" fill="#F2C94C"/>
-      <path d="M10,22 Q16,36 20,48 Q12,34 4,22 Z" fill="#F2C94C"/>
-      <path d="M-10,22 Q-16,36 -20,48 Q-12,34 -4,22 Z" fill="#F2C94C"/>
-      <path d="M-22,10 Q-36,16 -48,20 Q-34,12 -22,4 Z" fill="#F2C94C"/>
-      <path d="M-22,-10 Q-36,-16 -48,-20 Q-34,-12 -22,-4 Z" fill="#F2C94C"/>
-      <path d="M-10,-22 Q-16,-36 -20,-48 Q-12,-34 -4,-22 Z" fill="#F2C94C"/>
-      <!-- Sun disc -->
-      <circle cx="0" cy="0" r="22" fill="#E6B422" stroke="#14181F" stroke-width="2"/>
-      <!-- Classical heraldic sun face -->
-      <path d="M-9,-4 Q-6,-7 -3,-4" fill="none" stroke="#14181F" stroke-width="1.6"/>
-      <path d="M3,-4 Q6,-7 9,-4" fill="none" stroke="#14181F" stroke-width="1.6"/>
-      <circle cx="-6" cy="-2" r="1.4" fill="#14181F"/>
-      <circle cx="6" cy="-2" r="1.4" fill="#14181F"/>
-      <path d="M0,-2 L0,5 L3,5" fill="none" stroke="#14181F" stroke-width="1.4"/>
-      <path d="M-5,10 Q0,13 5,10" fill="none" stroke="#14181F" stroke-width="1.5"/>
-    </g>
-
-    <!-- Silver Horseshoe + Wheat Ear -->
-    <g transform="translate(242, 534)" stroke="#14181F" stroke-width="2" stroke-linejoin="round">
-      <!-- Horseshoe -->
-      <path d="M-36,-40 L-22,-40 L-20,6 C-20,26 -10,36 0,36 C10,36 20,26 20,6 L22,-40 L36,-40 L34,8 C34,36 18,52 0,52 C-18,52 -34,36 -34,8 Z" fill="#F7F9FC"/>
-      <!-- Nail holes -->
-      <rect x="-31" y="-26" width="4" height="5" fill="#1A4B8C" stroke="none"/>
-      <rect x="-30" y="-6" width="4" height="5" fill="#1A4B8C" stroke="none"/>
-      <rect x="-25" y="14" width="4" height="5" fill="#1A4B8C" stroke="none"/>
-      <rect x="27" y="-26" width="4" height="5" fill="#1A4B8C" stroke="none"/>
-      <rect x="26" y="-6" width="4" height="5" fill="#1A4B8C" stroke="none"/>
-      <rect x="21" y="14" width="4" height="5" fill="#1A4B8C" stroke="none"/>
-      <!-- Golden wheat ear inside horseshoe -->
-      <line x1="0" y1="26" x2="0" y2="-34" stroke="#E6B422" stroke-width="3.2"/>
-      <ellipse cx="-6" cy="4" rx="4.2" ry="8" transform="rotate(-22 -6 4)" fill="#E6B422"/>
-      <ellipse cx="6" cy="4" rx="4.2" ry="8" transform="rotate(22 6 4)" fill="#E6B422"/>
-      <ellipse cx="-6" cy="-10" rx="4.2" ry="8" transform="rotate(-22 -6 -10)" fill="#E6B422"/>
-      <ellipse cx="6" cy="-10" rx="4.2" ry="8" transform="rotate(22 6 -10)" fill="#E6B422"/>
-      <ellipse cx="-5" cy="-23" rx="3.8" ry="7" transform="rotate(-18 -5 -23)" fill="#E6B422"/>
-      <ellipse cx="5" cy="-23" rx="3.8" ry="7" transform="rotate(18 5 -23)" fill="#E6B422"/>
-      <ellipse cx="0" cy="-35" rx="3.5" ry="7" fill="#E6B422"/>
-    </g>
-  </g>
-
-  <!-- Crisp Shield Outline -->
-  <path d="M165,285 L435,285 L435,485 C435,585 370,635 300,660 C230,635 165,585 165,485 Z" fill="none" stroke="#14181F" stroke-width="3.5"/>
-
-  <!-- Motto Scroll (Девізна стрічка) -->
-  <g stroke="#14181F" stroke-width="2.2" stroke-linejoin="round">
-    <!-- Ribbon tails -->
-    <path d="M72,726 L112,710 L118,744 L76,756 L92,740 Z" fill="#133A6E"/>
-    <path d="M528,726 L488,710 L482,744 L524,756 L508,740 Z" fill="#133A6E"/>
-    <!-- Main ribbon -->
-    <path d="M104,704 Q300,676 496,704 L490,746 Q300,720 110,746 Z" fill="#1A4B8C"/>
-    <path d="M109,709 Q300,682 491,709" fill="none" stroke="#E6B422" stroke-width="1.4"/>
-    <path d="M113,741 Q300,715 487,741" fill="none" stroke="#E6B422" stroke-width="1.4"/>
-  </g>
-  <text x="300" y="724" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="18" font-weight="700" letter-spacing="1.4" fill="#F2C94C">КРІЗЬ ВІКИ — ЄДИНИМ КОРЕНЕМ</text>
-</svg>
-</div>
+      <div class="heraldry-plate">__FAMILY_CREST_SVG__</div>
       <div style="font-size:.9rem;line-height:1.55">
-        <p style="margin-top:0"><strong>Блазон:</strong> У лазуровому полі золотий хвилястий перев'яз справа, супроводжуваний вгорі золотим 16-променевим подільським сонцем, а внизу — срібною підковою вухами вгору із золотим колоском усередині. Сталевий лицарський шолом із лазурово-золотим бурелетом (без дворянської корони), лазуровий намет, підбитий золотом, у клейноді — срібний сокіл між двома золотими колосками.</p>
+        <p style="margin-top:0"><strong>Геральдичний шаблон (канони УГТ):</strong> Іспанський щит, у лазуровому полі золотий хвилястий перевʼяз справа, супроводжуваний угорі золотим сонцем, а внизу — срібним деревом роду. Сталевий шолом із лазурово-золотим бурелетом (без дворянських корон), у клейноді — срібне архівне перо.</p>
         <ul style="padding-left:18px;margin:8px 0">
-          <li><strong>Золоте сонце:</strong> давня гілка роду (демо-шаблон).</li>
-          <li><strong>Золотий перев'яз:</strong> річковий та міграційний шлях предків.</li>
-          <li><strong>Срібна підкова й колосок:</strong> гілка Коваль (2) та 37 поколінь хліборобів.</li>
-          <li><strong>Срібний сокіл у клейноді:</strong> символ пам'яті та наступності поколінь.</li>
+          <li><strong>Власний герб:</strong> замініть файл <code>heraldry/family_crest.svg</code> або передайте прапорець <code>--crest path/to/crest.svg</code> у <code>build_tree.py</code>.</li>
+          <li><strong>Правило тинктур УГТ:</strong> метал не накладається на метал, фініфть — на фініфть; написи й дати виносяться виключно на девізну стрічку.</li>
         </ul>
-        <p style="margin-bottom:0;opacity:.8"><em>Девіз:</em> «КРІЗЬ ВІКИ — ЄДИНИМ КОРЕНЕМ» · Відповідає правилу тинктур та вимогам Реєстру особових гербів УГТ.</p>
+        <p style="margin-bottom:0;opacity:.8"><em>Девіз шаблону:</em> «ПАМʼЯТЬ РОДУ · ІСТИНА ДЖЕРЕЛ» · Автоматично проходить санітизацію SVG перед вбудовуванням.</p>
       </div>
     </div>
+  </div>
+</div>
+<div id="shortcuts-modal" class="heraldry-backdrop" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
+  <div class="heraldry-dialog" style="max-width:440px">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <h2 id="shortcuts-title" style="margin:0;font-size:1.05rem">Гарячі клавіші</h2>
+      <button id="shortcuts-close" class="action-btn" type="button" aria-label="Закрити довідку">✕</button>
+    </div>
+    <ul style="padding-left:18px;margin:12px 0 0;line-height:1.8;font-size:.9rem">
+      <li><kbd>/</kbd> — фокус у поле пошуку</li>
+      <li><kbd>Esc</kbd> — закрити вікно / картку особи / скинути фокус</li>
+      <li><kbd>1</kbd>–<kbd>7</kbd> — перемкнути режим перегляду</li>
+      <li><kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> — масштаб і вміщення дерева</li>
+      <li><kbd>?</kbd> — відкрити цю довідку</li>
+    </ul>
   </div>
 </div>
 </body>

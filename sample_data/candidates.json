@@ -1,0 +1,91 @@
+{
+  "schema_version": 2,
+  "candidates": [
+    {
+      "id": "C0001",
+      "kind": "new_person",
+      "branch": "paternal",
+      "target_id": "@I4@",
+      "status": "promoted",
+      "confidence": "corroborated",
+      "evidence_ids": [
+        "E0001",
+        "E0004"
+      ],
+      "proposed": {
+        "name": "Григорій Данилович /Коваленко/",
+        "surname": "Коваленко",
+        "sex": "M",
+        "relation": "father",
+        "birth_year": "1886",
+        "place": "м. Миргород, Полтавська губернія",
+        "deceased": true
+      },
+      "promoted_id": "@I8@"
+    },
+    {
+      "id": "C0002",
+      "kind": "new_person",
+      "branch": "paternal",
+      "target_id": "@I8@",
+      "status": "promoted",
+      "confidence": "corroborated",
+      "evidence_ids": [
+        "E0001",
+        "E0002"
+      ],
+      "proposed": {
+        "name": "Данило Савич /Коваленко/",
+        "surname": "Коваленко",
+        "sex": "M",
+        "relation": "father",
+        "birth_year": "1832",
+        "place": "Миргородський повіт, Полтавська губернія",
+        "deceased": true
+      },
+      "promoted_id": "@I10@"
+    },
+    {
+      "id": "C0003",
+      "kind": "new_person",
+      "branch": "maternal",
+      "target_id": "@I7@",
+      "status": "corroborated",
+      "confidence": "corroborated",
+      "evidence_ids": [
+        "E0006",
+        "E0007"
+      ],
+      "proposed": {
+        "name": "Семен Павлович /Бондаренко/",
+        "surname": "Бондаренко",
+        "sex": "M",
+        "relation": "father",
+        "birth_year": "1888",
+        "place": "м. Брацлав, Подільська губернія",
+        "deceased": true
+      }
+    },
+    {
+      "id": "C0004",
+      "kind": "new_person",
+      "branch": "maternal",
+      "target_id": "@I5@",
+      "status": "single-source",
+      "confidence": "single-source",
+      "evidence_ids": [
+        "E0005"
+      ],
+      "proposed": {
+        "name": "Степан /Шевчук/",
+        "surname": "Шевчук",
+        "sex": "M",
+        "relation": "father",
+        "birth_year": "1894",
+        "place": "м. Канів, Київська губернія",
+        "deceased": true
+      }
+    }
+  ],
+  "rejected_matches": []
+}

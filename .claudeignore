@@ -1,0 +1,14 @@
+# Prevent cloud AI assistants from auto-reading personal genealogy data, scans, or secrets
+/data/
+/exports/
+/reports/
+/scans/
+/backups/
+/inbox/
+.env
+.env.*
+!.env.example
+lineage.config.json
+*.local.json
+*.key
+*.pem

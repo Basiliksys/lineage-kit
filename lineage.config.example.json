@@ -1,0 +1,26 @@
+{
+  "profile": "demo",
+  "paths": {
+    "data_dir": "./data",
+    "sample_data_dir": "./sample_data",
+    "output_dir": "./exports",
+    "cache_dir": "./data/cache",
+    "lessons_dir": "./lessons",
+    "fts_db": "./data/cache/lineage_fts.db"
+  },
+  "features": {
+    "fts5": "auto",
+    "scan_preprocessing": "auto",
+    "self_improve_digest": true,
+    "rclone_sync": false
+  },
+  "privacy": {
+    "redact_living_years": 105,
+    "scrub_emails_in_html": true
+  },
+  "mcp": {
+    "read_only": true,
+    "max_inline_bytes": 8800,
+    "max_snapshot_bytes": 1500
+  }
+}

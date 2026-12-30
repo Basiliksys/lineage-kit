@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import time
@@ -20,80 +21,28 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCAN_MONTAGE_SCRIPT = REPO_ROOT / ".opencode" / "skills" / "genealogy-research" / "scripts" / "scan_montage.py"
-USER_AGENT = "LineageKit/1.0 (https://github.com/Basiliksys/lineage-kit)"
+USER_AGENT = os.environ.get("LINEAGE_USER_AGENT", "LineageKit/1.0 (+https://github.com/Basiliksys/lineage-kit)")
 
 CATALOG: dict[str, dict[str, str]] = {
-    "demo-confession-1861": {
-        "filename": "ДАХмО_315-1-8564._1861._Сповідальні_розписи_церков_Брацлавського_повіту.pdf",
-        "out": "scans/demo/confession_1861",
-        "desc": "Example public Wikimedia Commons archival PDF (Bratslav uyezd, 1861)",
+    "dahmo-6779": {
+        "filename": "ДАХмО_315-1-6779._1800._Сповідальні_відомості_церков_Брацлавського_повіту.pdf",
+        "out": "scans/DAHmO/315_1_6779_1800",
+        "desc": "ДАХмО 315-1-6779 (1800, сповідальні відомості церков Брацлавського повіту, 1024 стор.)",
     },
-    "demo-confession-1806": {
+    "dahmo-6865": {
         "filename": "ДАХмО_315-1-6865._1806._Сповідальні_відомості_церков_Брацлавського_повіту.pdf",
-        "out": "scans/demo/confession_1806",
-        "desc": "Example public Wikimedia Commons archival PDF (Bratslav uyezd, 1806)",
-    },
-    "dahmo-6053-t1": {
-        "filename": "ДАХмО_226-79-6053._1858._Ревізькі_казки_поміщічих_селян_Брацлавського_повіту._Том_1.pdf",
-        "out": "scans/DAHmO/226_79_6053_1858_t1",
-        "desc": "ДАХмО 226-79-6053 т.1 (1858, ревізькі казки поміщицьких селян Брацлавського повіту, 393 стор.)",
-    },
-    "dahmo-6053-t2": {
-        "filename": "ДАХмО_226-79-6053._1858._Ревізькі_казки_поміщічих_селян_Брацлавського_повіту._Том_2.pdf",
-        "out": "scans/DAHmO/226_79_6053_1858_t2",
-        "desc": "ДАХмО 226-79-6053 т.2 (1858, ревізькі казки поміщицьких селян Брацлавського повіту, 426 стор.)",
-    },
-    "dahmo-11839": {
-        "filename": "ДАХмО_315-1-11839._1873._Сповідальні_розписи_церков_Брацлавського_повіту.pdf",
-        "out": "scans/DAHmO/315_1_11839_1873",
-        "desc": "ДАХмО 315-1-11839 (1873, сповідальні розписи / МК церков Брацлавського повіту, 2377 стор.)",
-    },
-    "dahmo-6955": {
-        "filename": "ДАХмО_315-1-6955._1812._Метричні_книги_православних_церков_Брацлавського_повіту._Села_на_С.pdf",
-        "out": "scans/DAHmO/315_1_6955_1812",
-        "desc": "ДАХмО 315-1-6955 (1812, МК церков Брацлавського повіту, села на С, 88 стор.)",
-    },
-    "dahmo-7189": {
-        "filename": "ДАХмО_315-1-7189._1823._Метричні_книги_православних_церков_Брацлавського_повіту.pdf",
-        "out": "scans/DAHmO/315_1_7189_1823",
-        "desc": "ДАХмО 315-1-7189 (1823, МК церков Брацлавського повіту, 1964 стор.)",
-    },
-    "dahmo-7864-p1": {
-        "filename": "ДАХмО_315-1-7864._1846._Сповідальні_відомості_церков_Ольгопольського_повіту._Частина_1.pdf",
-        "out": "scans/DAHmO/315_1_7864_1846_p1",
-        "desc": "ДАХмО 315-1-7864 ч.1 (1846, сповідальні відомості церков Ольгопільського повіту, 1217 стор.)",
-    },
-    "dahmo-7864-p2": {
-        "filename": "ДАХмО_315-1-7864._1846._Сповідальні_відомості_церков_Ольгопольського_повіту._Частина_2.pdf",
-        "out": "scans/DAHmO/315_1_7864_1846_p2",
-        "desc": "ДАХмО 315-1-7864 ч.2 (1846, сповідальні відомості церков Ольгопільського повіту, 1313 стор.)",
-    },
-    "dahmo-6958": {
-        "filename": "ДАХмО_315-1-6958._1812._Метричні_книги_церков_Брацлавського_повіту.pdf",
-        "out": "scans/DAHmO/315_1_6958_1812",
-        "desc": "ДАХмО 315-1-6958 (1812, метричні книги церков Брацлавського повіту)",
-    },
-    "dahmo-6919": {
-        "filename": "ДАХмО_315-1-6919._1809._Метричні_книги_православних_церков_Брацлавського_повіту.pdf",
-        "out": "scans/DAHmO/315_1_6919_1809",
-        "desc": "ДАХмО 315-1-6919 (1809, метричні книги православних церков Брацлавського повіту)",
-    },
-    "dahmo-6815": {
-        "filename": "ДАХмО_315-1-6815._1802._Сповідальні_відомості_православних_церков_Ольгопольського_повіту.pdf",
-        "out": "scans/DAHmO/315_1_6815_1802",
-        "desc": "ДАХмО 315-1-6815 (1802, сповідальні відомості православних церков Ольгопільського повіту)",
-    },
-    "dahmo-6690": {
-        "filename": "ДАХмО_315-1-6690._1796._Метричні_книги_церков_Брацлавського_повіту.pdf",
-        "out": "scans/DAHmO/315_1_6690_1796",
-        "desc": "ДАХмО 315-1-6690 (1796, метричні книги церков Брацлавського повіту)",
-    },
-    "dako-384-5-index": {
-        "filename": "ДАКО_384-5_прізвища_зі_всіх_справ_перепис_1897_рік_Київська_губернія_Васильківський_повіт.pdf",
-        "out": "scans/DAKO/384_5_index_1897",
-        "desc": "ДАКО 384-5 (1897, поаркушний покажчик прізвищ Васильківського повіту, в т. ч. с. Острів)",
+        "out": "scans/DAHmO/315_1_6865_1806",
+        "desc": "ДАХмО 315-1-6865 (1806, сповідальні відомості церков Брацлавського повіту, 2482 стор.)",
     },
 }
+_cfg_path = REPO_ROOT / "lineage.config.json"
+if _cfg_path.is_file():
+    try:
+        _custom_cat = json.loads(_cfg_path.read_text(encoding="utf-8")).get("wikimedia_catalog")
+        if isinstance(_custom_cat, dict):
+            CATALOG.update(_custom_cat)
+    except Exception:
+        pass
 
 
 def configure_utf8() -> None:
@@ -166,7 +115,7 @@ def cmd_info(args: argparse.Namespace) -> int:
 
 def parse_pages(args: argparse.Namespace) -> list[int]:
     if args.pages:
-        nums = sorted({int(x.strip()) for x in args.pages.split(",") if x.strip()})
+        nums = sorted({n for tok in args.pages.split(",") if tok.strip() for n in (range(int(tok.split("-")[0]), int(tok.split("-")[1]) + 1) if "-" in tok.strip() else [int(tok.strip())])})
         if not nums or any(n < 1 for n in nums):
             raise ValueError("--pages must contain positive integers")
         return nums
@@ -194,7 +143,10 @@ def cmd_fetch(args: argparse.Namespace) -> int:
         for attempt in (1, 2, 3):
             try:
                 with urllib.request.urlopen(req, timeout=args.timeout) as resp:
+                    ctype = str(resp.headers.get("Content-Type", "")).lower()
                     blob = resp.read()
+                if not blob.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")) and not ctype.startswith("image/"):
+                    raise ValueError(f"Non-image payload (Content-Type={ctype!r}, len={len(blob)})")
                 dest.write_bytes(blob)
                 print(f"[OK] {dest.name} ({len(blob)} bytes) attempt={attempt}", flush=True)
                 ok = True
@@ -270,7 +222,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_fetch.add_argument("--last", type=int)
     p_fetch.add_argument("--pages", help="Comma-separated page numbers, e.g. 1,50,100")
     p_fetch.add_argument("--width", type=int, default=1280)
-    p_fetch.add_argument("--delay", type=float, default=0.6)
+    p_fetch.add_argument("--delay", type=float, default=1.2)
     p_fetch.add_argument("--timeout", type=int, default=45)
     p_fetch.add_argument("--montage", action="store_true", help="Build contact strips via scan_montage.py")
     p_fetch.add_argument("--box", default="0.15,0.08,0.60,0.96")

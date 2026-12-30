@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lineage-kit"
+version = "1.0.0"
+description = "Privacy-first Ukrainian & ex-USSR archival genealogy workspace: GEDCOM 5.5.1/7.0, GPS Verification Gate, offline HTML/SVG tree, local MCP & 5-layer leak guard."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [
+    { name = "Basiliksys & Lineage Kit Contributors" },
+]
+keywords = ["genealogy", "gedcom", "gedcom7", "ukraine", "archives", "mcp", "mcp-server", "privacy", "sqlite-fts5"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: End Users/Desktop",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Sociology :: Genealogy",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/Basiliksys/lineage-kit"
+Documentation = "https://basiliksys.github.io/lineage-kit/"
+Repository = "https://github.com/Basiliksys/lineage-kit"
+Issues = "https://github.com/Basiliksys/lineage-kit/issues"
+Security = "https://github.com/Basiliksys/lineage-kit/blob/main/SECURITY.md"
+
+[project.optional-dependencies]
+ocr = ["Pillow>=10.3.0"]
+fast = ["rapidfuzz>=3.9.0"]
+tls = ["curl_cffi>=0.7.0"]
+gemini = ["google-genai>=1.0.0"]
+dev = ["pytest>=8.2.0", "ruff>=0.6.0", "build>=1.2.0", "twine>=5.1.0"]
+all = [
+    "Pillow>=10.3.0",
+    "rapidfuzz>=3.9.0",
+    "curl_cffi>=0.7.0",
+    "google-genai>=1.0.0",
+]
+
+[project.scripts]
+lineage = "lineage:main"
+lineage-mcp = "scripts.lineage_mcp:main"
+
+[tool.setuptools]
+py-modules = ["lineage"]
+packages = ["scripts"]
+
+[tool.setuptools.package-data]
+scripts = ["templates/*.html"]

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Batch archival scan triage using local OmniRoute `free-vision` (stdlib only).
 
-Reads OMNIROUTE_API_KEY from environment or ~/.omniroute/.env
+Reads OMNIROUTE_API_KEY from environment, OMNIROUTE_ENV_FILE, or ~/.omniroute/.env
 without ever printing or logging secrets.
 """
 
@@ -20,7 +20,7 @@ import time
 import urllib.error
 import urllib.request
 
-DEFAULT_ENV_PATH = pathlib.Path.home() / ".omniroute" / ".env"
+DEFAULT_ENV_PATH = pathlib.Path(os.environ.get("OMNIROUTE_ENV_FILE", "").strip() or (pathlib.Path.home() / ".omniroute" / ".env"))
 DEFAULT_ENDPOINT = "http://127.0.0.1:20128/v1/chat/completions"
 DEFAULT_OLLAMA_ENDPOINT = "http://127.0.0.1:11434/v1/chat/completions"
 PREFERRED_VISION_MODEL = "gemini/gemini-3.5-flash-lite"
@@ -121,6 +121,44 @@ def parse_pages_arg(pages_arg: str) -> list[int]:
     return sorted(set(result))
 
 
+class _StartIntervalLimiter:
+    """Thread-safe start-interval rate limiter to prevent burst storms across workers."""
+
+    def __init__(self, min_interval_s: float = 0.0) -> None:
+        self._min_interval_s = max(0.0, float(min_interval_s))
+        self._lock = threading.Lock()
+        self._next_allowed = 0.0
+
+    def acquire(self) -> None:
+        if self._min_interval_s <= 0.0:
+            return
+        with self._lock:
+            now = time.monotonic()
+            wait = self._next_allowed - now
+            if wait > 0.0:
+                time.sleep(wait)
+                now = time.monotonic()
+            self._next_allowed = now + self._min_interval_s
+
+
+def _prepare_vision_jpeg_bytes(image_path: pathlib.Path, autocontrast: bool = True) -> bytes:
+    """Optionally apply fast grayscale autocontrast to faded scans (falls back to raw bytes)."""
+    raw = image_path.read_bytes()
+    if not autocontrast:
+        return raw
+    try:
+        import io
+        from PIL import Image, ImageOps  # type: ignore[import-not-found]
+        with Image.open(io.BytesIO(raw)) as im:
+            gray = ImageOps.autocontrast(im.convert("L"), cutoff=1)
+            buf = io.BytesIO()
+            gray.save(buf, format="JPEG", quality=85, optimize=True)
+            candidate = buf.getvalue()
+            return candidate if candidate else raw
+    except Exception:  # noqa: BLE001
+        return raw
+
+
 def call_vision(
     endpoint: str,
     api_key: str,
@@ -132,7 +170,8 @@ def call_vision(
     given_names: str = "",
     mode: str = "triage",
 ) -> dict:
-    b64 = base64.b64encode(image_path.read_bytes()).decode("ascii")
+    raw_img_bytes = _prepare_vision_jpeg_bytes(image_path)
+    b64 = base64.b64encode(raw_img_bytes).decode("ascii")
     prompt = build_headers_prompt(page_num) if mode == "headers" else build_prompt(page_num, surnames, given_names)
     max_tokens = 300 if mode == "headers" else 500
     if is_ollama_endpoint(endpoint):
@@ -352,7 +391,10 @@ def _build_payload(
 
 
 def _save_payload(out_path: pathlib.Path, payload: dict) -> None:
-    out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = out_path.parent / f".{out_path.name}.{os.getpid()}.tmp"
+    tmp_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp_path, out_path)
 
 
 def print_compact_summary(payload: dict) -> None:
@@ -410,7 +452,7 @@ def main() -> int:
         "--targets",
         "--surnames",
         dest="surnames",
-        default="Коваленко, Шевченко, Бондар",
+        default="Коваленко, Коваль, Мельник, Мельникъ, Шевчук, Бондаренко, Ткаченко",
         help="Comma-separated target surnames",
     )
     parser.add_argument(

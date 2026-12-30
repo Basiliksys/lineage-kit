@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only JSON-RPC 2.0 MCP server for Lineage_Repo (OpenCode V2 + Antigravity).
+"""Read-only JSON-RPC 2.0 MCP server for Lineage Kit (OpenCode V2 + Antigravity).
 
 Sprint 2–6 upgrades:
 - MCP 2025-06-18 protocol negotiation with read-only annotations, outputSchema, and structuredContent.
@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import os
 import re
 import subprocess
 import sys
@@ -29,7 +30,7 @@ if str(SCRIPT_DIR) not in sys.path:
 import audit_health  # noqa: E402
 import lineage_fts_index  # noqa: E402
 
-SERVER_INFO = {"name": "lineage-repo-readonly-mcp", "version": "2.1.0"}
+SERVER_INFO = {"name": "lineage-kit-readonly-mcp", "version": "2.1.0"}
 PROTOCOL_VERSION = "2025-06-18"
 SUPPORTED_VERSIONS: tuple[str, ...] = ("2025-06-18", "2025-03-26", "2024-11-05")
 __lazy_modules__ = ["subprocess", "difflib"]
@@ -67,6 +68,9 @@ def safe_resolve_under(base_dir: Path, rel_path: str) -> Path:
         stem = seg.split(".", 1)[0].rstrip(" .").upper()
         if stem in _WIN_RESERVED_NAMES:
             raise ValueError(f"Reserved Windows device name blocked: {seg!r}")
+    norm_segs = [s.lower() for s in re.split(r"[/\\]+", rel_path) if s and s != "."]
+    if any(s in (".git", "backups") or s == ".env" or s.startswith(".env.") or s == "lineage.config.json" or s.endswith((".key", ".pem", ".local.json")) for s in norm_segs):
+        raise ValueError(f"Sensitive file blocked by MCP privacy policy: {rel_path}")
     root = base_dir.resolve()
     target = (root / rel_path).resolve()
     if not target.is_relative_to(root):
@@ -212,11 +216,39 @@ TOOLS_SPEC: list[dict[str, Any]] = [
 
 
 class LineageReadOnlyService:
-    def __init__(self, data_dir: Path, repo_root: Path, db_path: Path) -> None:
-        self.data_dir = data_dir
+    def __init__(self, data_dir: Path, repo_root: Path, db_path: Path, redact_living: bool = False, cutoff_years: int = 105) -> None:
+        resolved_data = data_dir
+        if not (resolved_data / "family.ged").is_file() and (repo_root / "sample_data" / "family.ged").is_file() and data_dir == Path("data"):
+            resolved_data = repo_root / "sample_data"
+        self.data_dir = resolved_data
         self.repo_root = repo_root
         self.db_path = db_path
+        self.redact_living = redact_living or (os.environ.get("LINEAGE_MCP_REDACT_LIVING") == "1")
+        self.cutoff_years = max(105, int(cutoff_years))
         self._ensure_index()
+
+    def _get_living_guard(self) -> tuple[set[str], Any]:
+        ged = self.data_dir / "family.ged"
+        if not self.redact_living or not ged.is_file():
+            return set(), None
+        import datetime as _dt
+        import gedcom_tools as _gt
+        recs, _ = _gt.parse_gedcom(ged)
+        cur_yr = _dt.date.today().year
+        liv_ids = {r.xref for r in recs if r.tag == "INDI" and r.xref and _gt.is_living(r, cur_yr, self.cutoff_years)}
+        return liv_ids, _gt.collect_living_name_patterns(recs, liv_ids)
+
+    def _scrub_obj(self, obj: Any, liv_ids: set[str], pat: Any) -> Any:
+        if isinstance(obj, dict):
+            xref = obj.get("xref")
+            if isinstance(xref, str) and xref in liv_ids:
+                return {"xref": xref, "names": ["[LIVING / REDACTED]"], "redacted": True}
+            return {k: self._scrub_obj(v, liv_ids, pat) for k, v in obj.items()}
+        if isinstance(obj, list):
+            return [self._scrub_obj(x, liv_ids, pat) for x in obj]
+        if isinstance(obj, str) and pat is not None:
+            return pat.sub("[REDACTED]", obj)
+        return obj
 
     def _ensure_index(self) -> None:
         lineage_fts_index.build_index(self.data_dir, self.db_path, force=False)
@@ -476,6 +508,14 @@ class LineageReadOnlyService:
         })
 
     def dispatch(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        res = self._dispatch_raw(tool_name, arguments)
+        if self.redact_living:
+            liv_ids, pat = self._get_living_guard()
+            if liv_ids or pat is not None:
+                res = self._scrub_obj(res, liv_ids, pat)
+        return res
+
+    def _dispatch_raw(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if tool_name == "search_evidence":
             return self.search_evidence(
                 query=str(arguments["query"]),
@@ -523,10 +563,17 @@ def handle_rpc(req: Any, svc: LineageReadOnlyService) -> dict[str, Any] | None:
     req_id = req.get("id")
     if has_id and (isinstance(req_id, bool) or not isinstance(req_id, (str, int, type(None)))):
         return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request: bad id type"}}
+    if req.get("jsonrpc") != "2.0":
+        return {"jsonrpc": "2.0", "id": req_id if has_id else None, "error": {"code": -32600, "message": "Invalid Request: jsonrpc must be '2.0'"}}
     method = req.get("method")
-    params = req.get("params") or {}
+    if not isinstance(method, str) or not method:
+        return {"jsonrpc": "2.0", "id": req_id if has_id else None, "error": {"code": -32600, "message": "Invalid Request: missing method"}}
+    raw_params = req.get("params")
+    if raw_params is not None and not isinstance(raw_params, dict):
+        return {"jsonrpc": "2.0", "id": req_id if has_id else None, "error": {"code": -32602, "message": "Invalid params: expected object"}}
+    params = raw_params or {}
 
-    if method == "notifications/initialized":
+    if method in ("notifications/initialized", "notifications/cancelled"):
         return None
     if method == "initialize":
         client_ver = str(params.get("protocolVersion") or "")
@@ -558,8 +605,14 @@ def handle_rpc(req: Any, svc: LineageReadOnlyService) -> dict[str, Any] | None:
             enriched_tools.append(t)
         return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": enriched_tools}}
     if method == "tools/call":
-        name = str(params.get("name") or "")
-        args = params.get("arguments") or {}
+        raw_name = params.get("name")
+        if not isinstance(raw_name, str) or not raw_name.strip():
+            return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32602, "message": "Invalid params: missing tool name"}}
+        raw_args = params.get("arguments")
+        if raw_args is not None and not isinstance(raw_args, dict):
+            return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32602, "message": "Invalid params: arguments must be an object"}}
+        name = raw_name.strip()
+        args = raw_args or {}
         try:
             payload = svc.dispatch(name, args)
             return {
@@ -587,26 +640,67 @@ def handle_rpc(req: Any, svc: LineageReadOnlyService) -> dict[str, Any] | None:
     return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Method not found: {method}"}}
 
 
+import threading
+
+_STDOUT_LOCK = threading.Lock()
+
+
+def _configure_stdio_binary_utf8() -> None:
+    """Force binary LF framing on Windows 11 Python 3.13+ so MCP stdio never emits CRLF."""
+    if sys.platform == "win32":
+        import msvcrt  # type: ignore[import-not-found]
+        for stream in (sys.stdin, sys.stdout):
+            try:
+                msvcrt.setmode(stream.fileno(), os.O_BINARY)
+            except (AttributeError, OSError, ValueError):
+                pass
+
+
+def _write_jsonrpc_frame(payload: dict[str, Any]) -> None:
+    """Atomically write one single-line UTF-8 LF-delimited JSON-RPC frame."""
+    encoded = (
+        json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        .replace("\r", "")
+        .replace("\n", "")
+        .encode("utf-8")
+        + b"\n"
+    )
+    with _STDOUT_LOCK:
+        buf = getattr(sys.stdout, "buffer", None)
+        if buf is not None:
+            buf.write(encoded)
+            buf.flush()
+        else:
+            sys.stdout.write(encoded.decode("utf-8"))
+            sys.stdout.flush()
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--readonly", action="store_true", default=True, help="Strictly read-only mode (always enforced).")
-    p.add_argument("--data-dir", type=Path, default=Path("data"))
+    p.add_argument("--data-dir", type=Path, default=Path(os.environ.get("LINEAGE_DATA_DIR", "data")))
     p.add_argument("--repo-root", type=Path, default=Path("."))
-    p.add_argument("--db-path", type=Path, default=Path("temp/lineage_fts.db"))
+    p.add_argument("--db-path", type=Path, default=Path("data/cache/lineage_fts.db"))
+    p.add_argument("--redact-living", action="store_true", help="Redact living relatives (>=105y cutoff + oblique Ukrainian forms) before returning MCP payloads.")
     p.add_argument("--session-snapshot", action="store_true", help="Print <= 1.5 KB SessionStart JSON snapshot and exit 0.")
     args = p.parse_args(argv)
 
-    svc = LineageReadOnlyService(args.data_dir, args.repo_root, args.db_path)
+    _configure_stdio_binary_utf8()
+    svc = LineageReadOnlyService(args.data_dir, args.repo_root, args.db_path, redact_living=args.redact_living)
     if args.session_snapshot:
-        sys.stdout.write(json.dumps(svc.session_snapshot(), ensure_ascii=False) + "\n")
-        sys.stdout.flush()
+        _write_jsonrpc_frame(svc.session_snapshot())
         return 0
 
-    for raw in sys.stdin:
+    in_buf = getattr(sys.stdin, "buffer", None)
+    if in_buf is not None:
+        raw_iter = (b.decode("utf-8", errors="replace") for b in in_buf)
+    else:
+        raw_iter = iter(sys.stdin)
+
+    for raw in raw_iter:
         if len(raw.encode("utf-8", errors="replace")) > MAX_STDIN_LINE_BYTES:
             resp = {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Request line exceeds 1 MiB limit"}}
-            sys.stdout.write(json.dumps(resp, ensure_ascii=False, separators=(",", ":")) + "\n")
-            sys.stdout.flush()
+            _write_jsonrpc_frame(resp)
             continue
         line = raw.strip()
         if not line:
@@ -618,8 +712,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             resp = handle_rpc(req, svc)
         if resp is not None:
-            sys.stdout.write(json.dumps(resp, ensure_ascii=False, separators=(",", ":")) + "\n")
-            sys.stdout.flush()
+            _write_jsonrpc_frame(resp)
     return 0
 
 

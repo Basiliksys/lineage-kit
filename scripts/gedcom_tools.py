@@ -44,6 +44,24 @@ def configure_utf8_stdio() -> None:
                 pass
 
 
+def _split_gedcom_chunks(text: str, max_len: int = 240) -> list[str]:
+    if len(text) <= max_len:
+        return [text]
+    chunks: list[str] = []
+    pos = 0
+    n = len(text)
+    while pos < n:
+        end = min(pos + max_len, n)
+        if end < n:
+            # Prefer splitting on a space near the boundary without leaving leading spaces in CONC
+            sp = text.rfind(" ", pos + max_len // 2, end)
+            if sp > pos:
+                end = sp + 1
+        chunks.append(text[pos:end])
+        pos = end
+    return chunks
+
+
 @dataclass
 class Node:
     level: int
@@ -58,9 +76,25 @@ class Node:
         if self.xref:
             parts.append(self.xref)
         parts.append(self.tag)
-        if self.value != "":
-            parts.append(self.value)
-        out = [" ".join(parts)]
+        out: list[str] = []
+        raw_val = self.value
+        if raw_val == "":
+            out.append(" ".join(parts))
+        else:
+            lines_split = raw_val.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+            first_chunks = _split_gedcom_chunks(lines_split[0], 240)
+            first_head = " ".join(parts + ([first_chunks[0]] if first_chunks[0] != "" else []))
+            out.append(first_head)
+            for chunk in first_chunks[1:]:
+                out.append(f"{self.level + 1} CONC {chunk}")
+            for extra_line in lines_split[1:]:
+                cont_chunks = _split_gedcom_chunks(extra_line, 240)
+                if cont_chunks[0] != "":
+                    out.append(f"{self.level + 1} CONT {cont_chunks[0]}")
+                else:
+                    out.append(f"{self.level + 1} CONT")
+                for chunk in cont_chunks[1:]:
+                    out.append(f"{self.level + 1} CONC {chunk}")
         for child in self.children:
             out.extend(child.to_lines())
         return out
@@ -184,7 +218,7 @@ def parse_gedcom(path: Path) -> tuple[list[Node], list[str]]:
     records: list[Node] = []
     stack: list[Node] = []
 
-    for idx, raw_line in enumerate(text.splitlines(), start=1):
+    for idx, raw_line in enumerate(re.split(r"\r\n|\r|\n", text), start=1):
         line = raw_line.strip("\r\n")
         if not line.strip():
             continue
@@ -223,9 +257,9 @@ def check_date_syntax(val: str) -> bool:
     s = val.strip().upper()
     if not s:
         return False
-    # Strip optional GEDCOM calendar escape prefix
-    for esc in CALENDAR_ESCAPES:
-        if s.startswith(esc):
+    # Strip optional GEDCOM 5.5.1 (@#DJULIAN@) or GEDCOM 7.0 (JULIAN / GREGORIAN / HEBREW / FRENCH_R) calendar prefix
+    for esc in (*CALENDAR_ESCAPES, "JULIAN", "GREGORIAN", "HEBREW", "FRENCH_R"):
+        if s == esc or s.startswith(esc + " "):
             s = s[len(esc):].strip()
             break
     if s.startswith("(") and s.endswith(")"):
@@ -267,13 +301,18 @@ def validate_records(records: list[Node], initial_errors: list[str] | None = Non
         errors.append(f"Last record must be TRLR, found {records[-1].tag!r}")
 
     head = records[0]
-    char_vals = [c.value.upper() for c in head.children if c.tag == "CHAR"]
-    if "UTF-8" not in char_vals:
-        errors.append(f"HEAD should declare CHAR UTF-8 (found {char_vals or 'none'}).")
     gedc_nodes = [c for c in head.children if c.tag == "GEDC"]
-    vers = [gc.value for g in gedc_nodes for gc in g.children if gc.tag == "VERS"]
-    if "5.5.1" not in vers:
-        errors.append(f"HEAD GEDC.VERS should be 5.5.1 (found {vers or 'none'}).")
+    vers = [gc.value.strip() for g in gedc_nodes for gc in g.children if gc.tag == "VERS"]
+    is_ged7 = any(v.startswith("7.") for v in vers)
+    char_vals = [c.value.upper() for c in head.children if c.tag == "CHAR"]
+    if is_ged7:
+        if char_vals:
+            errors.append("GEDCOM 7.0 forbids HEAD.CHAR (always UTF-8).")
+    else:
+        if "UTF-8" not in char_vals:
+            errors.append(f"HEAD should declare CHAR UTF-8 (found {char_vals or 'none'}).")
+        if "5.5.1" not in vers:
+            errors.append(f"HEAD GEDC.VERS should be 5.5.1 or 7.x (found {vers or 'none'}).")
 
     by_xref: dict[str, Node] = {}
     for rec in records:
@@ -401,6 +440,34 @@ def is_living(indi: Node, current_year: int, cutoff_years: int) -> bool:
     return birth_year > (current_year - cutoff_years)
 
 
+_UA_CASE_SUFFIX = r"[а-яіїєґА-ЯІЇЄҐ'’]{0,4}"
+
+
+def _living_word_regex(word: str) -> str:
+    clean = re.sub(r"[^\w'’-]", "", word)
+    if not clean:
+        return ""
+    if len(clean) >= 4:
+        stem = clean
+        for end in ("ий", "ій", "ая", "яя", "ої", "ій", "а", "я", "о", "й", "ь", "е"):
+            if stem.casefold().endswith(end) and len(stem) - len(end) >= 3:
+                stem = stem[: -len(end)]
+                break
+        return re.escape(stem) + _UA_CASE_SUFFIX
+    return re.escape(clean)
+
+
+def _phrase_oblique_regex(phrase: str) -> str | None:
+    words = [w for w in phrase.split() if sum(c.isalpha() for c in w) >= 2]
+    if not words:
+        return None
+    parts = [_living_word_regex(w) for w in words]
+    parts = [p for p in parts if p]
+    if not parts:
+        return None
+    return r"(?<!\w)" + r"\s+".join(parts) + r"(?!\w)"
+
+
 def collect_living_name_patterns(records: list[Node], living_ids: set[str]) -> re.Pattern[str] | None:
     deceased_blob_parts: list[str] = []
     for rec in records:
@@ -412,30 +479,42 @@ def collect_living_name_patterns(records: list[Node], living_ids: set[str]) -> r
                         deceased_blob_parts.append(nm)
     deceased_blob = "\n".join(deceased_blob_parts)
 
-    tokens: list[str] = []
+    patterns: list[str] = []
+    seen_phrases: set[str] = set()
     for rec in records:
         if rec.tag == "INDI" and rec.xref in living_ids:
             for ch in rec.children:
                 if ch.tag == "NAME":
                     full = " ".join(ch.value.replace("/", " ").split())
-                    if full and sum(c.isalpha() for c in full) >= 5 and full.casefold() not in deceased_blob:
-                        tokens.append(full)
-                    parts = full.split()
-                    if len(parts) >= 3:
-                        gp = " ".join(parts[:2])
-                        if sum(c.isalpha() for c in gp) >= 5 and gp.casefold() not in deceased_blob:
-                            tokens.append(gp)
-    uniq = sorted(set(tokens), key=len, reverse=True)
-    if not uniq:
+                    if not full or full.casefold() in deceased_blob:
+                        continue
+                    alpha_len = sum(c.isalpha() for c in full)
+                    if alpha_len >= 4 and full.casefold() not in seen_phrases:
+                        seen_phrases.add(full.casefold())
+                        rx = _phrase_oblique_regex(full)
+                        if rx:
+                            patterns.append(rx)
+                    # Also match First + Patronymic or First + Surname 2-word pairs in oblique cases
+                    words = [w for w in full.split() if sum(c.isalpha() for c in w) >= 2]
+                    if len(words) >= 3:
+                        for pair in (f"{words[0]} {words[1]}", f"{words[0]} {words[-1]}"):
+                            pk = pair.casefold()
+                            if sum(c.isalpha() for c in pair) >= 5 and pk not in deceased_blob and pk not in seen_phrases:
+                                seen_phrases.add(pk)
+                                rx = _phrase_oblique_regex(pair)
+                                if rx:
+                                    patterns.append(rx)
+    if not patterns:
         return None
-    return re.compile(r"(?<!\w)(?:" + "|".join(re.escape(t) for t in uniq) + r")(?!\w)", re.IGNORECASE)
+    patterns.sort(key=len, reverse=True)
+    return re.compile("|".join(patterns), re.IGNORECASE)
 
 
 def _scrub_node_notes(node: Node, pattern: re.Pattern[str] | None) -> None:
     if pattern is None:
         return
-    if node.tag in ("NOTE", "CONT", "CONC") and node.value:
-        node.value = pattern.sub("[Living]", node.value)
+    if node.tag in ("NOTE", "TEXT", "PAGE", "TITL") and node.value:
+        node.value = pattern.sub("[REDACTED]", node.value)
     for ch in node.children:
         _scrub_node_notes(ch, pattern)
 

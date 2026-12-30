@@ -30,12 +30,31 @@ IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"}
 
 
 def imread_unicode(path: Path) -> np.ndarray:
-    """Windows-safe image reader supporting Cyrillic file paths."""
-    data = np.fromfile(str(path), dtype=np.uint8)
-    img = cv2.imdecode(data, cv2.IMREAD_COLOR)
-    if img is None:
-        raise ValueError(f"Failed to decode image: {path}")
-    return img
+    """Windows-safe image reader supporting Cyrillic file paths, EXIF orientation, RGBA/CMYK & 16-bit grayscale."""
+    try:
+        from PIL import Image, ImageOps
+
+        with Image.open(path) as im:
+            im = ImageOps.exif_transpose(im)
+            if im.mode in ("I;16", "I;16L", "I;16B", "I"):
+                arr16 = np.array(im, dtype=np.float32)
+                peak = float(arr16.max()) if arr16.size else 1.0
+                scale = 65535.0 if peak > 255.0 else max(1.0, peak)
+                arr8 = np.clip((arr16 / scale) * 255.0, 0, 255).astype(np.uint8)
+                return cv2.cvtColor(arr8, cv2.COLOR_GRAY2BGR)
+            if im.mode == "RGBA":
+                bg = Image.new("RGB", im.size, (255, 255, 255))
+                bg.paste(im, mask=im.split()[3])
+                im = bg
+            elif im.mode != "RGB":
+                im = im.convert("RGB")
+            return cv2.cvtColor(np.array(im, dtype=np.uint8), cv2.COLOR_RGB2BGR)
+    except Exception:
+        data = np.fromfile(str(path), dtype=np.uint8)
+        img = cv2.imdecode(data, cv2.IMREAD_COLOR)
+        if img is None:
+            raise ValueError(f"Failed to decode image: {path}")
+        return img
 
 
 def imwrite_unicode_atomic(path: Path, img: np.ndarray, jpeg_quality: int = 90, chroma_444: bool = True) -> int:
@@ -80,7 +99,7 @@ def measure_text_activity(gray: np.ndarray) -> dict[str, float]:
     diff = bg.astype(np.int16) - small.astype(np.int16)
     ink_pixels = int(np.count_nonzero(diff > 35))
     ink_ratio = float(ink_pixels) / float(small.size)
-    # Peak edge density across 4x4 tiles catches single-line village title pages (e.g. "№ 94 с. Калинівка")
+    # Peak edge density across 4x4 tiles catches single-line village title pages (e.g. "№ 14 м. Миргородъ")
     sh, sw = edges.shape
     tile_max_edge = 0.0
     for r in range(4):
@@ -397,7 +416,17 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.manifest:
         args.manifest.parent.mkdir(parents=True, exist_ok=True)
-        args.manifest.write_text(json.dumps(results, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        mf_body = json.dumps(results, ensure_ascii=False, indent=2) + "\n"
+        fd, tmp_mf = tempfile.mkstemp(prefix=f".{args.manifest.name}.", suffix=".tmp", dir=str(args.manifest.parent))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(mf_body)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp_mf, args.manifest)
+        except Exception:
+            Path(tmp_mf).unlink(missing_ok=True)
+            raise
     return 0
 
 

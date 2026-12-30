@@ -12,6 +12,9 @@ import argparse
 import datetime as dt
 import html
 import json
+import os
+import posixpath
+import tempfile
 import re
 import sys
 from collections import deque
@@ -31,12 +34,17 @@ from gedcom_tools import (  # noqa: E402
     parse_gedcom,
 )
 
-DEFAULT_GEDCOM = REPO_ROOT / "data" / "family.ged"
-DEFAULT_EVIDENCE = REPO_ROOT / "data" / "evidence.jsonl"
-DEFAULT_CANDIDATES = REPO_ROOT / "data" / "candidates.json"
+_BT_DATA_DIR = Path(os.environ["LINEAGE_DATA_DIR"]).resolve() if os.environ.get("LINEAGE_DATA_DIR") else (
+    (REPO_ROOT / "data") if (REPO_ROOT / "data" / "family.ged").is_file() else (REPO_ROOT / "sample_data")
+)
+_BT_EXPORTS_DIR = Path(os.environ["LINEAGE_EXPORTS_DIR"]).resolve() if os.environ.get("LINEAGE_EXPORTS_DIR") else (REPO_ROOT / "exports")
+DEFAULT_GEDCOM = _BT_DATA_DIR / "family.ged"
+DEFAULT_EVIDENCE = _BT_DATA_DIR / "evidence.jsonl"
+DEFAULT_CANDIDATES = _BT_DATA_DIR / "candidates.json"
 DEFAULT_TEMPLATE = SCRIPT_DIR / "templates" / "tree_template.html"
-DEFAULT_OUT_PRIVATE = REPO_ROOT / "exports" / "family_tree_private.html"
-DEFAULT_OUT_PUBLIC = REPO_ROOT / "exports" / "family_tree_public.html"
+DEFAULT_CREST_SVG = REPO_ROOT / "heraldry" / "family_crest.svg"
+DEFAULT_OUT_PRIVATE = _BT_EXPORTS_DIR / "family_tree_private.html"
+DEFAULT_OUT_PUBLIC = _BT_EXPORTS_DIR / "family_tree_public.html"
 
 EVENT_LABELS = {
     "BIRT": "Народження", "CHR": "Хрещення", "BAPM": "Хрещення",
@@ -59,10 +67,6 @@ MONTH_MAP_UA = {
     "JAN": "січ.", "FEB": "лют.", "MAR": "бер.", "APR": "квіт.",
     "MAY": "трав.", "JUN": "черв.", "JUL": "лип.", "AUG": "серп.",
     "SEP": "вер.", "OCT": "жовт.", "NOV": "лист.", "DEC": "груд.",
-}
-MONTH_NUM = {
-    "JAN": 1, "FEB": 2, "MAR": 3, "APR": 4, "MAY": 5, "JUN": 6,
-    "JUL": 7, "AUG": 8, "SEP": 9, "OCT": 10, "NOV": 11, "DEC": 12,
 }
 YEAR_RE = re.compile(r"\b(\d{3,4})\b")
 DATE_DMY_RE = re.compile(r"^(\d{1,2})\s+([A-Z]{3})\s+(\d{3,4}(?:/\d{2,4})?)$")
@@ -98,57 +102,6 @@ def resolve_note(node: Node, notes_by_xref: dict[str, str]) -> str:
 def extract_year(date_str: str) -> str:
     m = YEAR_RE.search(date_str or "")
     return m.group(1) if m else ""
-
-
-def parse_gedcom_sort_date(raw: str) -> tuple[int, int, int] | None:
-    s = (raw or "").strip().upper()
-    if not s:
-        return None
-    for prefix in ("@#DJULIAN@", "@#DGREGORIAN@"):
-        if s.startswith(prefix):
-            s = s[len(prefix):].strip()
-            break
-    for mod in ("ABT ", "CAL ", "EST ", "BEF ", "AFT "):
-        if s.startswith(mod):
-            s = s[len(mod):].strip()
-            break
-    m = DATE_DMY_RE.match(s)
-    if m:
-        day, mon, year = m.groups()
-        return (int(year.split("/")[0]), MONTH_NUM.get(mon, 0), int(day))
-    m2 = DATE_MY_RE.match(s)
-    if m2:
-        mon, year = m2.groups()
-        return (int(year.split("/")[0]), MONTH_NUM.get(mon, 0), 0)
-    m3 = YEAR_RE.search(s)
-    if m3:
-        return (int(m3.group(1)), 0, 0)
-    return None
-
-
-def sort_person_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    def _key(item: tuple[int, dict[str, Any]]) -> tuple[int, int, int, int, int, int]:
-        idx, ev = item
-        tag = ev.get("tag", "")
-        dt_tuple = parse_gedcom_sort_date(ev.get("date_raw", ""))
-        if tag == "BIRT":
-            y, m, d = dt_tuple or (0, 0, 0)
-            return (0, 0, y, m, d, idx)
-        if tag in ("CHR", "BAPM"):
-            y, m, d = dt_tuple or (0, 0, 0)
-            return (1, 0, y, m, d, idx)
-        if tag == "DEAT":
-            y, m, d = dt_tuple or (9999, 12, 31)
-            return (3, 0, y, m, d, idx)
-        if tag == "BURI":
-            y, m, d = dt_tuple or (9999, 12, 31)
-            return (4, 0, y, m, d, idx)
-        if dt_tuple is not None:
-            y, m, d = dt_tuple
-            return (2, 0, y, m, d, idx)
-        return (2, 1, 9999, 12, 31, idx)
-
-    return [ev for _, ev in sorted(enumerate(events), key=_key)]
 
 
 def format_date_ua(raw: str) -> str:
@@ -449,7 +402,6 @@ def build_tree_data(
             other_id = fam["wife"] if fam["husb"] == iid else fam["husb"]
             for fev in fam["events"]:
                 events.append({**fev, "family_id": fid, "spouse_id": other_id or ""})
-        events = sort_person_events(events)
 
         notes = [n for n in (_scrub(resolve_note(n, notes_by_xref), scrub_pattern) for n in inode.children if n.tag == "NOTE") if n]
         sources = extract_sources(inode, sources_by_xref)
@@ -460,10 +412,14 @@ def build_tree_data(
             ref = mnode.value.strip()
             entry = dict(obje_by_xref[ref]) if ref in obje_by_xref else ({"file": f, "title": child_val(mnode, "TITL")} if (f := child_val(mnode, "FILE")) else None)
             if entry:
-                fp = entry["file"].replace("\\", "/").lstrip("./")
-                if fp.startswith("scans/"):
-                    entry["file"] = "../" + fp
-                media.append(entry)
+                raw_fp = (entry.get("file") or "").strip().replace("\\", "/")
+                if raw_fp and ":" not in raw_fp.split("/", 1)[0] and not raw_fp.startswith("/"):
+                    norm_fp = posixpath.normpath(raw_fp.removeprefix("./"))
+                    if norm_fp not in ("", ".") and not norm_fp.startswith("..") and "/../" not in f"/{norm_fp}/":
+                        entry["file"] = f"../{norm_fp}" if norm_fp.startswith("scans/") else norm_fp
+                        if entry.get("title"):
+                            entry["title"] = _scrub(entry["title"], scrub_pattern)
+                        media.append(entry)
 
         raw_gedcom = _scrub("\n".join(inode.to_lines()), scrub_pattern)
         ev_grade = detect_evidence_grade(notes, sources)
@@ -507,6 +463,17 @@ def build_tree_data(
     }
 
 
+def _safe_json_for_script(obj: Any) -> str:
+    raw = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    return (
+        raw.replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+
+
 def _verify_public_isolation(gedcom_path: Path, html_text: str, cutoff_years: int) -> None:
     records, _ = parse_gedcom(gedcom_path)
     current_year = dt.date.today().year
@@ -521,28 +488,35 @@ def _verify_public_isolation(gedcom_path: Path, html_text: str, cutoff_years: in
             raise ValueError("Privacy isolation check FAILED: staging data present in public JSON payload.")
 
 
-def render_html(data: dict[str, Any], template_path: Path = DEFAULT_TEMPLATE) -> str:
+def _load_safe_crest_svg(path: Path = DEFAULT_CREST_SVG) -> str:
+    if not path.is_file():
+        return ""
+    raw = path.read_text(encoding="utf-8").strip()
+    if "<svg" not in raw:
+        return ""
+    if re.search(r"<\s*(script|foreignObject)\b|\bon[a-z]+\s*=", raw, re.I):
+        raise ValueError(f"Unsafe SVG construct detected in {path}")
+    return raw
+
+
+def render_html(data: dict[str, Any], template_path: Path = DEFAULT_TEMPLATE, crest_path: Path = DEFAULT_CREST_SVG) -> str:
     tpl = template_path.read_text(encoding="utf-8")
-    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    payload = _safe_json_for_script(data)
     edition_label = "Публічна редакція" if data["privacy_redacted"] else "Приватний архів"
     edition_class = "badge-public" if data["privacy_redacted"] else "badge-private"
-    cand_btn = "" if data["privacy_redacted"] else (
-        '<button class="action-btn cand-ledger-btn" id="desk-cand-btn" type="button" data-view="candidates" '
-        'title="Архівна черга непідв\'язаних кандидатів (клавіша 7)">'
-        '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><use href="#ev-archival"/></svg>'
-        '<span>Кандидати</span>'
-        f'<span class="cand-count-pill" id="desk-cand-count">{data["stats"]["candidates"]}</span>'
-        '</button>'
-    )
+    cand_btn = "" if data["privacy_redacted"] else f'<button id="desk-cand-btn" class="seg-btn" type="button" data-view="candidates">Кандидати ({data["stats"]["candidates"]})</button>'
     cand_view = "" if data["privacy_redacted"] else '<div id="candidates-view" class="candidates-view"><div id="candidates-wrap" class="candidates-wrap"></div></div>'
-    return (
-        tpl.replace("__PAGE_TITLE__", html.escape(data["title"]))
-        .replace("__EDITION_CLASS__", edition_class)
-        .replace("__EDITION_LABEL__", edition_label)
-        .replace("__CAND_BTN__", cand_btn)
-        .replace("__CAND_VIEW__", cand_view)
-        .replace("__TREE_PAYLOAD__", payload)
-    )
+    replacements = {
+        "__PAGE_TITLE__": html.escape(data["title"]),
+        "__EDITION_CLASS__": edition_class,
+        "__EDITION_LABEL__": edition_label,
+        "__CAND_BTN__": cand_btn,
+        "__CAND_VIEW__": cand_view,
+        "__FAMILY_CREST_SVG__": _load_safe_crest_svg(crest_path),
+        "__TREE_PAYLOAD__": payload,
+    }
+    pat = re.compile("|".join(re.escape(k) for k in replacements))
+    return pat.sub(lambda m: replacements[m.group(0)], tpl)
 
 
 def write_tree(
@@ -561,7 +535,19 @@ def write_tree(
     if not include_living:
         _verify_public_isolation(gedcom_path, html_text, cutoff_years)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(html_text, encoding="utf-8")
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{out_path.name}.", suffix=".tmp", dir=str(out_path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(html_text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, out_path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
     return data
 
 

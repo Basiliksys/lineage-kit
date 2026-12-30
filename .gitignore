@@ -1,27 +1,70 @@
-# Python
-.venv/
-__pycache__/
-*.py[cod]
-*.egg-info/
-.pytest_cache/
+# === Lineage Kit Hard Privacy & Data-Leak Boundary ===
+# Personal family trees, evidence, exports, reports, archival scans, and backups
+# are strictly local-only and NEVER tracked in Git.
+/data/
+/exports/*
+!/exports/.gitkeep
+/reports/
+/scans/*
+!/scans/.gitkeep
+/backups/
+/inbox/
+/output/
+/cache/
+/temp/
+/tmp/
 
-# Secrets & local configs
+# Keep synthetic demo fixtures tracked
+!/sample_data/
+!/sample_data/**
+
+# === Secrets, Local Configs & Keys ===
 .env
 .env.*
-*.key
+!.env.example
+!omniroute.hardened.env.example
+lineage.config.json
+*.local.json
+opencode.local.json
 *.pem
+*.key
+*.p12
+*.pfx
 
-# Private genealogy data & outputs
-scans/*
-!scans/.gitkeep
-exports/*
-!exports/.gitkeep
-inbox/
-data/cache/
-*.ged.bak
+# === Genealogy Databases & Raw GEDCOM Safety Net (outside sample_data/) ===
+*.ged
+*.gedcom
+*.gdz
+*.gramps
+*.rmgc
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+*.bak
+*.verify.json
+*.lock
+!/sample_data/*.ged
+!/sample_data/*.gedcom
 
-# OS / Editor
+# === Python / Build / Test / OS ===
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+.venv_htr/
+venv/
+ENV/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
 .DS_Store
 Thumbs.db
+desktop.ini
 .vscode/
 .idea/

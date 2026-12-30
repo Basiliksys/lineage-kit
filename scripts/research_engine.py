@@ -32,6 +32,8 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import threading
 from collections import deque
 from html.parser import HTMLParser
 from pathlib import Path
@@ -53,27 +55,78 @@ YEAR_RE = re.compile(r"\b(\d{4})\b")
 ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 TIER_ORDER = {"direct_discover": 0, "direct_enrich": 1, "side_discover": 2, "side_enrich": 3}
 
-DEFAULT_GEDCOM = Path("data/family.ged")
-DEFAULT_EVIDENCE = Path("data/evidence.jsonl")
-DEFAULT_CANDIDATES = Path("data/candidates.json")
-DEFAULT_QUEUE = Path("data/frontier_queue.json")
-DEFAULT_GAZETTEER = Path("data/gazetteer_and_variants.md")
-DEFAULT_LOG_MD = Path("data/research_log.md")
-DEFAULT_CACHE_DIR = Path("data/cache")
-DEFAULT_SCANS_DIR = Path("scans")
-DEFAULT_MEDIA_MANIFEST = Path("data/media_manifest.json")
 REPO_ROOT = SCRIPT_DIR.parent
+_WRITE_DATA_DIR = Path(os.environ.get("LINEAGE_DATA_DIR", "data"))
+_READ_DATA_DIR = (
+    _WRITE_DATA_DIR
+    if (_WRITE_DATA_DIR / "family.ged").is_file() or not (REPO_ROOT / "sample_data" / "family.ged").is_file()
+    else (REPO_ROOT / "sample_data")
+)
+
+DEFAULT_GEDCOM = _WRITE_DATA_DIR / "family.ged"
+DEFAULT_EVIDENCE = _WRITE_DATA_DIR / "evidence.jsonl"
+DEFAULT_CANDIDATES = _WRITE_DATA_DIR / "candidates.json"
+DEFAULT_QUEUE = _WRITE_DATA_DIR / "frontier_queue.json"
+DEFAULT_GAZETTEER = _WRITE_DATA_DIR / "gazetteer_and_variants.md"
+DEFAULT_LOG_MD = _WRITE_DATA_DIR / "research_log.md"
+DEFAULT_CACHE_DIR = _WRITE_DATA_DIR / "cache"
+DEFAULT_SCANS_DIR = Path("scans")
+DEFAULT_MEDIA_MANIFEST = _WRITE_DATA_DIR / "media_manifest.json"
+
+READ_DEFAULT_GEDCOM = _READ_DATA_DIR / "family.ged"
+READ_DEFAULT_EVIDENCE = _READ_DATA_DIR / "evidence.jsonl"
+READ_DEFAULT_CANDIDATES = _READ_DATA_DIR / "candidates.json"
+READ_DEFAULT_QUEUE = _READ_DATA_DIR / "frontier_queue.json"
+READ_DEFAULT_GAZETTEER = _READ_DATA_DIR / "gazetteer_and_variants.md" 
 
 
 # ---------------------------------------------------------------------------
 # Atomic IO helpers
 # ---------------------------------------------------------------------------
 
+import contextlib as _contextlib
+
+
+_INPROC_FILE_LOCK = threading.RLock()
+
+
+@_contextlib.contextmanager
+def _file_lock(target_path: Path):
+    """Cross-platform stdlib advisory file lock (msvcrt on Windows, fcntl on POSIX)."""
+    lock_path = target_path.parent / f".{target_path.name}.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with _INPROC_FILE_LOCK, open(lock_path, "a+", encoding="utf-8") as lf:
+        if sys.platform == "win32":
+            import msvcrt  # type: ignore[import-not-found]
+            lf.seek(0)
+            msvcrt.locking(lf.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                lf.seek(0)
+                msvcrt.locking(lf.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+
+
 def _atomic_write_text(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(text, encoding="utf-8", newline="\n")
-    os.replace(tmp, path)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def load_evidence(path: Path) -> list[dict[str, Any]]:
@@ -89,8 +142,9 @@ def load_evidence(path: Path) -> list[dict[str, Any]]:
 
 def append_evidence(path: Path, item: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8", newline="\n") as fh:
-        fh.write(json.dumps(item, ensure_ascii=False) + "\n")
+    with _file_lock(path):
+        with path.open("a", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(item, ensure_ascii=False) + "\n")
 
 
 
@@ -184,19 +238,32 @@ def norm_token(s: str) -> str:
 
 
 def stem_surname(s: str) -> str:
-    """Fold gendered Slavic surname endings for comparison (e.g., Коваленкова -> коваленков)."""
+    """Fold gendered Slavic surname endings for comparison (e.g., Коваленкова -> коваленк)."""
     tok = norm_token(s)
-    if len(tok) <= 4:
+    if len(tok) <= 3:
         return tok
     for fem, masc in (
+        ("чукова", "чук"), ("юкова", "юк"), ("укова", "ук"), ("енкова", "енко"),
+        ("иева", ""), ("ієва", ""), ("єва", ""),
         ("ска", "ски"), ("ська", "ски"), ("цка", "цки"), ("цька", "цки"),
-        ("ова", "ов"), ("ева", "ев"), ("ина", "ин"), ("ая", "ии"),
+        ("ова", "ов"), ("ева", "ев"), ("ина", "ин"), ("ая", ""),
     ):
-        if tok.endswith(fem):
+        if tok.endswith(fem) and len(tok) - len(fem) >= 2:
             return tok[: -len(fem)] + masc
-    for masc_end, masc in (("скии", "ски"), ("цкии", "цки"), ("ови", "ов"), ("еви", "ев")):
-        if tok.endswith(masc_end):
+    for masc_end, masc in (
+        ("скии", "ски"), ("цкии", "цки"), ("ови", "ов"), ("еви", "ев"),
+        ("ии", ""), ("ия", ""),
+    ):
+        if tok.endswith(masc_end) and len(tok) - len(masc_end) >= 2:
             return tok[: -len(masc_end)] + masc
+    # Adjectival Ukrainian feminine surnames (e.g. Біла / Чорна -> бил / чорн)
+    if (
+        tok.endswith("а")
+        and len(tok) >= 4
+        and not tok.endswith(("ова", "ева", "ина", "ска", "цка", "енка", "ка"))
+        and tok[-2] in "лнртмвдсзбпгжчшщ"
+    ):
+        return tok[:-1]
     return tok
 
 
@@ -660,9 +727,6 @@ def cmd_brief(args: argparse.Namespace) -> int:
 
 
 def cmd_add_evidence(args: argparse.Namespace) -> int:
-    ev_list = load_evidence(args.evidence_file)
-    eid = next_seq_id("E", [e.get("id", "") for e in ev_list])
-
     old_date = args.old_date or ""
     new_date = args.new_date or ""
     if old_date and not new_date:
@@ -672,22 +736,27 @@ def cmd_add_evidence(args: argparse.Namespace) -> int:
             print(f"ERROR: {exc}", file=sys.stderr)
             return 1
 
-    item = {
-        "id": eid,
-        "created_at": dt.date.today().isoformat(),
-        "repository": args.repo,
-        "citation": args.citation,
-        "independence_group": args.group,
-        "source_form": args.form,
-        "info_quality": args.quality,
-        "utility": args.utility,
-        "date_old_style": old_date,
-        "date_new_style": new_date,
-        "verbatim_quote": args.quote,
-        "url_or_scan": args.url or "",
-        "notes": args.notes or "",
-    }
-    append_evidence(args.evidence_file, item)
+    args.evidence_file.parent.mkdir(parents=True, exist_ok=True)
+    with _file_lock(args.evidence_file):
+        ev_list = load_evidence(args.evidence_file)
+        eid = next_seq_id("E", [e.get("id", "") for e in ev_list])
+        item = {
+            "id": eid,
+            "created_at": dt.date.today().isoformat(),
+            "repository": args.repo,
+            "citation": args.citation,
+            "independence_group": args.group,
+            "source_form": args.form,
+            "info_quality": args.quality,
+            "utility": args.utility,
+            "date_old_style": old_date,
+            "date_new_style": new_date,
+            "verbatim_quote": args.quote,
+            "url_or_scan": args.url or "",
+            "notes": args.notes or "",
+        }
+        with args.evidence_file.open("a", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(item, ensure_ascii=False) + "\n")
     date_info = f" | OS {old_date} -> NS {new_date}" if old_date else ""
     print(f"ADDED EVIDENCE: {eid} [{args.repo} | grp={args.group}{date_info}]")
     return 0
@@ -712,6 +781,11 @@ def cmd_stage(args: argparse.Namespace) -> int:
         print(f"ERROR: unknown evidence ID(s): {', '.join(missing)}", file=sys.stderr)
         return 1
 
+    with _file_lock(args.candidates_file):
+        return _cmd_stage_locked(args, proposed, ev_by_id, ev_ids)
+
+
+def _cmd_stage_locked(args: argparse.Namespace, proposed: dict[str, Any], ev_by_id: dict[str, Any], ev_ids: list[str]) -> int:
     cands_data = load_candidates(args.candidates_file)
     _, indis, fams = parse_gedcom_summary(args.gedcom)
 
@@ -824,13 +898,21 @@ def cmd_reject(args: argparse.Namespace) -> int:
     return 0
 
 
-def _iso_to_ged_date(val: str) -> str:
+def _iso_to_ged_date(val: str, calendar_style: str = "") -> str:
     months = ["", "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
     s = (val or "").strip()
+    prefix = ""
+    if s.startswith(("@#DJULIAN@", "@#DGREGORIAN@")):
+        return s
+    style = (calendar_style or "").strip().lower()
+    if style in ("julian", "old", "old_style", "os"):
+        prefix = "@#DJULIAN@ "
+    elif style in ("gregorian", "new", "new_style", "ns"):
+        prefix = "@#DGREGORIAN@ "
     if ISO_DATE_RE.match(s):
         y, m, d = map(int, s.split("-"))
-        return f"{d:02d} {months[m]} {y}"
-    return s
+        return f"{prefix}{d:02d} {months[m]} {y}"
+    return f"{prefix}{s}" if prefix and s else s
 
 
 def _next_xref(prefix: str, existing: list[str]) -> str:
@@ -1115,7 +1197,7 @@ def cmd_promote(args: argparse.Namespace) -> int:
             raw_name = str(proposed.get("name") or "Unknown")
             surn = str(proposed.get("maiden_surname") or proposed.get("surname") or "")
             if "/" not in raw_name and surn:
-                givn = raw_name.replace(surn, "").strip()
+                givn = re.sub(rf"(?:^|\s){re.escape(surn)}(?:\s|$)", " ", raw_name).strip()
                 ged_name = f"{givn} /{surn}/".strip()
             else:
                 ged_name = raw_name
@@ -1145,6 +1227,17 @@ def cmd_promote(args: argparse.Namespace) -> int:
             if proposed.get("resi_place"):
                 _upsert_event(inode, "RESI", None, proposed.get("resi_place"))
             _apply_bio_fields(inode, proposed)
+            for assoc in (proposed.get("associates") or []):
+                if isinstance(assoc, dict):
+                    axref = str(assoc.get("xref") or "").strip()
+                    arole = str(assoc.get("role") or "associate").strip()
+                    aname = str(assoc.get("name") or "").strip()
+                    if axref:
+                        anode = Node(level=1, tag="ASSO", value=axref)
+                        anode.children.append(Node(level=2, tag="RELA", value=arole))
+                        if aname:
+                            anode.children.append(Node(level=2, tag="NOTE", value=aname))
+                        inode.children.append(anode)
 
             inode.children.append(Node(level=1, tag="NOTE", value=f"Evidence: {cand['status']} ({cand['id']})"))
             for sx in sour_refs:
@@ -1179,7 +1272,7 @@ def cmd_promote(args: argparse.Namespace) -> int:
             if proposed.get("maiden_surname"):
                 ms = str(proposed["maiden_surname"]).strip()
                 first_name = child_first(target_node, "NAME")
-                givn = child_val(first_name, "GIVN") if first_name else ""
+                givn = (child_val(first_name, "GIVN") or re.sub(r"/[^/]*/", "", first_name.value).strip()) if first_name else ""
                 mnode = Node(level=1, tag="NAME", value=f"{givn} /{ms}/".strip())
                 if givn:
                     mnode.children.append(Node(level=2, tag="GIVN", value=givn))
@@ -1526,15 +1619,39 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         servers = (oc.get("mcp") or {}).get("servers") or {}
         missing_paths: list[str] = []
         enabled_names: list[str] = []
+        portable_mode = bool(getattr(args, "portable", False)) or (
+            not bool(getattr(args, "strict_paths", False))
+            and (sys.platform != "win32" or os.environ.get("CI") == "true" or os.environ.get("LINEAGE_DOCTOR_PORTABLE") == "1")
+        )
+        foreign_paths: list[str] = []
         for sname, cfg in servers.items():
             if cfg.get("disabled"):
                 continue
             enabled_names.append(sname)
             if cfg.get("type") == "local":
-                for arg in (cfg.get("command") or [])[:2]:
-                    if (":" in arg or "/" in arg or "\\" in arg) and not Path(arg).exists():
-                        missing_paths.append(f"{sname}:{arg}")
-        checks.append(("opencode.json", not missing_paths, f"enabled=[{', '.join(enabled_names)}]" + (f" missing={missing_paths}" if missing_paths else "")))
+                base_cwd = (oc_path.parent / (cfg.get("cwd") or ".")).resolve()
+                for raw_arg in (cfg.get("command") or [])[:2]:
+                    arg = re.sub(r"\{env:([A-Za-z_][A-Za-z0-9_]*)\}", lambda m: os.environ.get(m.group(1), ""), str(raw_arg)).strip()
+                    if not arg:
+                        if "{env:" in str(raw_arg) and portable_mode:
+                            foreign_paths.append(f"{sname}:{raw_arg}")
+                        elif "{env:" in str(raw_arg):
+                            missing_paths.append(f"{sname}:{raw_arg}")
+                        continue
+                    if ":" in arg or "/" in arg or "\\" in arg:
+                        is_win_target = bool(re.match(r"^[A-Za-z]:[\\/]", arg)) or arg.lower().endswith(".exe") or "/scripts/" in arg.lower().replace("\\", "/") and arg.lower().endswith("python.exe")
+                        cand_path = Path(arg) if (Path(arg).is_absolute() or re.match(r"^[A-Za-z]:[\\/]", arg)) else (base_cwd / arg)
+                        if not cand_path.exists():
+                            if portable_mode and ((is_win_target and sys.platform != "win32") or (not is_win_target and sys.platform == "win32")):
+                                foreign_paths.append(f"{sname}:{raw_arg}")
+                            else:
+                                missing_paths.append(f"{sname}:{raw_arg}")
+        detail_parts = [f"enabled=[{', '.join(enabled_names)}]"]
+        if missing_paths:
+            detail_parts.append(f"missing={missing_paths}")
+        if foreign_paths:
+            detail_parts.append(f"foreign_host_warn={len(foreign_paths)}")
+        checks.append(("opencode.json", not missing_paths, " ".join(detail_parts)))
     except Exception as exc:
         checks.append(("opencode.json", False, str(exc)))
 
@@ -1546,7 +1663,41 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     except Exception as exc:
         checks.append(("scripts/lineage_mcp.py", False, str(exc)))
 
-    # 6. Cache stats
+    # 6. Exports privacy audit (check generated public exports for living-person leaks)
+    exports_dir = REPO_ROOT / "exports"
+    if exports_dir.is_dir():
+        try:
+            ged_recs, _ = parse_gedcom(args.gedcom)
+            from gedcom_tools import collect_living_name_patterns, is_living as _is_living
+            cur_yr = dt.date.today().year
+            liv_ids = {r.xref for r in ged_recs if r.tag == "INDI" and r.xref and _is_living(r, cur_yr, 105)}
+            liv_pat = collect_living_name_patterns(ged_recs, liv_ids)
+            leaked_files: list[str] = []
+            public_targets = [
+                exports_dir / "family_public.ged",
+                exports_dir / "family_tree_public.html",
+            ]
+            nlm_dir = exports_dir / "notebooklm"
+            if nlm_dir.is_dir():
+                public_targets.extend(sorted(nlm_dir.glob("*")))
+            reports_dir = REPO_ROOT / "reports"
+            if reports_dir.is_dir():
+                public_targets.extend(sorted(p for p in reports_dir.glob("*") if p.is_file()))
+            checked_pub = 0
+            for pf in public_targets:
+                if pf.is_file():
+                    checked_pub += 1
+                    if liv_pat and liv_pat.search(pf.read_text(encoding="utf-8", errors="replace")):
+                        leaked_files.append(pf.relative_to(REPO_ROOT).as_posix())
+            checks.append((
+                "exports/ privacy",
+                not leaked_files,
+                f"{checked_pub} public file(s) clean" if not leaked_files else f"LEAK in {leaked_files}",
+            ))
+        except Exception as exc:
+            checks.append(("exports/ privacy", False, str(exc)))
+
+    # 7. Cache stats
     c_files = list(args.cache_dir.glob("*.txt")) if args.cache_dir.is_dir() else []
     c_kb = sum(p.stat().st_size for p in c_files) / 1024
     checks.append(("data/cache/", True, f"{len(c_files)} cached page(s), {c_kb:.1f} KB"))
@@ -1561,13 +1712,20 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
 
 def cmd_checkpoint(args: argparse.Namespace) -> int:
+    if not args.gedcom.is_file() and (REPO_ROOT / "sample_data" / "family.ged").is_file():
+        args.gedcom.parent.mkdir(parents=True, exist_ok=True)
+        for sp in (REPO_ROOT / "sample_data").iterdir():
+            if sp.is_file() and not (args.gedcom.parent / sp.name).exists():
+                shutil.copy2(sp, args.gedcom.parent / sp.name)
     py = sys.executable
     steps = [
         ("validate", [py, str(SCRIPT_DIR / "gedcom_tools.py"), "validate", str(args.gedcom)], (0,)),
+        ("export-gedcom7", [py, str(SCRIPT_DIR / "gedcom_fix_provenance.py"), str(args.gedcom), "--export-gedcom7", str(args.gedcom.parent / "family_gedcom7.ged")], (0,)),
         ("gate --all", [py, str(SCRIPT_DIR / "research_engine.py"), "gate", "--all"], (0, 2)),
         ("sync-log", [py, str(SCRIPT_DIR / "research_engine.py"), "sync-log"], (0,)),
         ("redact", [py, str(SCRIPT_DIR / "gedcom_tools.py"), "redact", str(args.gedcom), "exports/family_public.ged"], (0,)),
         ("build_tree", [py, str(SCRIPT_DIR / "build_tree.py")], (0,)),
+        ("analyze-reports", [py, str(SCRIPT_DIR / "lineage_analyzer.py"), str(args.gedcom), "--out-dir", "reports"], (0,)),
     ]
     for label, cmd, ok_codes in steps:
         r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", cwd=str(REPO_ROOT))
@@ -1581,6 +1739,11 @@ def cmd_checkpoint(args: argparse.Namespace) -> int:
 
 
 def cmd_add_lead(args: argparse.Namespace) -> int:
+    with _file_lock(args.queue):
+        return _cmd_add_lead_locked(args)
+
+
+def _cmd_add_lead_locked(args: argparse.Namespace) -> int:
     queue = load_queue(args.queue)
     lid = next_seq_id("L", [l.get("id", "") for l in queue["leads"]], width=3)
     entry = {
@@ -1603,6 +1766,11 @@ def cmd_add_lead(args: argparse.Namespace) -> int:
 
 
 def cmd_log_scope(args: argparse.Namespace) -> int:
+    with _file_lock(args.queue):
+        return _cmd_log_scope_locked(args)
+
+
+def _cmd_log_scope_locked(args: argparse.Namespace) -> int:
     queue = load_queue(args.queue)
     entry = {
         "date": dt.date.today().isoformat(),
@@ -1696,11 +1864,11 @@ def build_parser() -> argparse.ArgumentParser:
     pb.add_argument("--target", default=None)
     pb.add_argument("--max-chars", type=int, default=4500)
     pb.add_argument("--no-scopes", action="store_true", help="Omit checked_scopes footer to minimize tokens")
-    pb.add_argument("--gedcom", type=Path, default=DEFAULT_GEDCOM)
-    pb.add_argument("--queue", type=Path, default=DEFAULT_QUEUE)
-    pb.add_argument("--candidates", type=Path, default=DEFAULT_CANDIDATES)
-    pb.add_argument("--evidence", type=Path, default=DEFAULT_EVIDENCE)
-    pb.add_argument("--gazetteer", type=Path, default=DEFAULT_GAZETTEER)
+    pb.add_argument("--gedcom", type=Path, default=READ_DEFAULT_GEDCOM)
+    pb.add_argument("--queue", type=Path, default=READ_DEFAULT_QUEUE)
+    pb.add_argument("--candidates", type=Path, default=READ_DEFAULT_CANDIDATES)
+    pb.add_argument("--evidence", type=Path, default=READ_DEFAULT_EVIDENCE)
+    pb.add_argument("--gazetteer", type=Path, default=READ_DEFAULT_GAZETTEER)
     pb.set_defaults(func=cmd_brief)
 
     pe = sub.add_parser("add-evidence", help="Append verbatim evidence record to evidence.jsonl")
@@ -1736,9 +1904,9 @@ def build_parser() -> argparse.ArgumentParser:
     pg = sub.add_parser("gate", help="Run Verification Gate on one or all open candidates")
     pg.add_argument("candidate_id", nargs="?", default=None)
     pg.add_argument("--all", action="store_true")
-    pg.add_argument("--gedcom", type=Path, default=DEFAULT_GEDCOM)
-    pg.add_argument("--candidates-file", type=Path, default=DEFAULT_CANDIDATES)
-    pg.add_argument("--evidence-file", type=Path, default=DEFAULT_EVIDENCE)
+    pg.add_argument("--gedcom", type=Path, default=READ_DEFAULT_GEDCOM)
+    pg.add_argument("--candidates-file", type=Path, default=READ_DEFAULT_CANDIDATES)
+    pg.add_argument("--evidence-file", type=Path, default=READ_DEFAULT_EVIDENCE)
     pg.set_defaults(func=cmd_gate)
 
     pr = sub.add_parser("reject", help="Mark candidate as rejected-match")
@@ -1776,7 +1944,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     psrc = sub.add_parser("sources", help="Query installed genealogy-research catalog + local gazetteer")
     psrc.add_argument("--query", required=True)
-    psrc.add_argument("--gazetteer", type=Path, default=DEFAULT_GAZETTEER)
+    psrc.add_argument("--gazetteer", type=Path, default=READ_DEFAULT_GAZETTEER)
     psrc.set_defaults(func=cmd_sources)
 
     pma = sub.add_parser("media-audit", help="Generate SHA-256/MD5/dimensions manifest for scans/")
@@ -1785,12 +1953,14 @@ def build_parser() -> argparse.ArgumentParser:
     pma.set_defaults(func=cmd_media_audit)
 
     pdoc = sub.add_parser("doctor", help="Check workspace health (GEDCOM, JSON, opencode.json, MCP, cache)")
-    pdoc.add_argument("--gedcom", type=Path, default=DEFAULT_GEDCOM)
-    pdoc.add_argument("--evidence", type=Path, default=DEFAULT_EVIDENCE)
-    pdoc.add_argument("--candidates", type=Path, default=DEFAULT_CANDIDATES)
-    pdoc.add_argument("--queue", type=Path, default=DEFAULT_QUEUE)
+    pdoc.add_argument("--gedcom", type=Path, default=READ_DEFAULT_GEDCOM)
+    pdoc.add_argument("--evidence", type=Path, default=READ_DEFAULT_EVIDENCE)
+    pdoc.add_argument("--candidates", type=Path, default=READ_DEFAULT_CANDIDATES)
+    pdoc.add_argument("--queue", type=Path, default=READ_DEFAULT_QUEUE)
     pdoc.add_argument("--opencode-json", type=Path, default=REPO_ROOT / "opencode.json")
     pdoc.add_argument("--cache-dir", type=Path, default=DEFAULT_CACHE_DIR)
+    pdoc.add_argument("--portable", action="store_true", help="Warn instead of fail on foreign-OS absolute paths in opencode.json")
+    pdoc.add_argument("--strict-paths", action="store_true", help="Fail on any missing local path in opencode.json")
     pdoc.set_defaults(func=cmd_doctor)
 
     pck = sub.add_parser("checkpoint", help="Run validate -> gate --all -> sync-log -> redact -> build_tree")

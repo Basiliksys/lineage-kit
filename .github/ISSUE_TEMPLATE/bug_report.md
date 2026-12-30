@@ -1,18 +1,20 @@
 ---
-name: Bug report
-about: Report a bug in Lineage Kit scripts or HTML viewer
-title: "[Bug] "
+name: Bug Report
+about: Report a reproducible bug using synthetic sample_data/ only
+title: "[BUG] "
 labels: bug
 ---
 
-## Description
-What went wrong?
-
-## Steps to Reproduce
-1. Command run:
-2. Expected output:
-3. Actual output:
+## Privacy Check (Required)
+- [ ] I confirm this issue contains **NO real family GEDCOM records, living relatives' names/dates, private archival scans, API keys, or personal file paths**.
 
 ## Environment
-- OS:
-- Python version:
+- OS (Windows 11 / macOS / Linux):
+- Python version (`python --version`):
+- Lineage Kit version (`python lineage.py --version`):
+
+## Steps to Reproduce (using `sample_data/`)
+1.
+2.
+
+## Expected vs. Actual Behavior

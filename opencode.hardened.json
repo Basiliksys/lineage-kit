@@ -1,0 +1,268 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "experimental": {
+    "portable_shell_scanner": true
+  },
+  "compaction": {
+    "auto": true,
+    "background": false,
+    "keep": {
+      "tokens": 15000
+    },
+    "buffer": "20%"
+  },
+  "mcp": {
+    "servers": {
+      "lineage": {
+        "type": "local",
+        "command": [
+          "python",
+          "scripts/lineage_mcp.py",
+          "--readonly"
+        ],
+        "protocol": "legacy",
+        "codemode": true,
+        "cwd": "."
+      }
+    }
+  },
+  "permissions": [
+    {
+      "action": "shell",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "external_directory",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "*",
+      "effect": "ask"
+    },
+    {
+      "action": "edit",
+      "resource": "data/family.ged",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "data/evidence.jsonl",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "data/candidates.json",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "*.db",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "*.db-wal",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "*.db-shm",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "git status *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git diff *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "python scripts/audit_health.py *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "python scripts/preprocess_scan.py *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "python scripts/binary_locate_village.py *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "python scripts/duck_inspector_client.py *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "python scripts/osint_query_expander.py *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "python scripts/slavic_linkage.py *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "python scripts/gedcom_fix_provenance.py --lint-privacy*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "python scripts/test_pipeline.py *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "*../*",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "*>/*",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "*--output*",
+      "effect": "ask"
+    },
+    {
+      "action": "lineage_*",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "lineage_brief",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "lineage_search_*",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "lineage_get_*",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": "data/family_gedcom7.ged",
+      "effect": "deny"
+    },
+    {
+      "action": "edit",
+      "resource": "data/frontier_queue.json",
+      "effect": "deny"
+    },
+    {
+      "action": "lineage_batch_get_persons",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "lineage_session_snapshot",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "lineage_list_frontier_leads",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "lineage_build_audit_packet",
+      "resource": "*",
+      "effect": "allow"
+    }
+  ],
+  "policies": [
+    {
+      "action": "tool.use",
+      "resource": "shell:git push *",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:python -c *",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:bash -c *",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:sh -c *",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "shell:env *",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "external_directory:*",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "edit:*.env*",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "read:*.env*",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "edit:*.db*",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "read:*.db*",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "edit:data/family.ged",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "edit:data/evidence.jsonl",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "edit:data/candidates.json",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "edit:data/family_gedcom7.ged",
+      "effect": "deny"
+    },
+    {
+      "action": "tool.use",
+      "resource": "edit:data/frontier_queue.json",
+      "effect": "deny"
+    }
+  ]
+}

@@ -1,10 +1,13 @@
-name: Tests
+name: Tests & Privacy Leak Guard
 
 on:
   push:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -13,7 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        python-version: ["3.11", "3.12"]
+        python-version: ["3.11", "3.12", "3.13"]
+    env:
+      PYTHONUTF8: "1"
 
     steps:
       - uses: actions/checkout@v4
@@ -26,5 +31,21 @@ jobs:
       - name: Install optional dependencies
         run: python -m pip install -r requirements.txt
 
-      - name: Run unit tests
-        run: python -m unittest discover -s tests -v
+      - name: Pre-init quality, manifest & working-tree leak guard
+        run: |
+          python lineage.py doctor
+          python lineage.py quality
+          python lineage.py leak-scan --mode working-tree
+          python lineage.py manifest verify --strict-extra
+
+      - name: Run full unit & privacy test suites
+        run: |
+          python -m unittest discover -s tests -v
+          python lineage.py test
+
+      - name: Post-init export isolation audit
+        run: |
+          python lineage.py init
+          python lineage.py tree
+          python lineage.py export-nlm
+          python lineage.py leak-scan --mode exports --cutoff-years 105

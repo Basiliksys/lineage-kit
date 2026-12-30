@@ -1,0 +1,24 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Basiliksys/lineage-kit",
+  "title": "Lineage Kit Genealogy MCP",
+  "description": "Local-first GEDCOM 5.5.1/7.0, Slavic FTS5 phonetic search & archival research MCP server.",
+  "version": "1.0.0",
+  "websiteUrl": "https://basiliksys.github.io/lineage-kit/",
+  "repository": {
+    "url": "https://github.com/Basiliksys/lineage-kit",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "lineage-kit",
+      "version": "1.0.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

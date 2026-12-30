@@ -1,0 +1,101 @@
+{
+  "schema_version": 2,
+  "leads": [
+    {
+      "id": "L001",
+      "tier": "direct_discover",
+      "branch": "paternal",
+      "target_ids": [
+        "@I10@"
+      ],
+      "place": "м. Миргород, Полтавська губернія",
+      "surnames": [
+        "Коваленко",
+        "Ткаченко"
+      ],
+      "repository": "ДАПО",
+      "collection": "Ф.706, оп. 4 — Метричні книги м. Миргород (1795–1860)",
+      "status": "Pending",
+      "next_step": "Перевірити ревізькі казки та сповідні розписи по родині Данила Савича Коваленка.",
+      "updated_at": "2026-12-30"
+    },
+    {
+      "id": "L002",
+      "tier": "direct_discover",
+      "branch": "maternal",
+      "target_ids": [
+        "@I5@"
+      ],
+      "place": "м. Канів, Київська губернія",
+      "surnames": [
+        "Шевчук"
+      ],
+      "repository": "ЦДІАК",
+      "collection": "Ф.127, оп. 1078 — Метричні книги Канівського повіту (1885–1922)",
+      "status": "Pending",
+      "next_step": "Знайти друге незалежне джерело для кандидата C0004 (Степан Шевчук).",
+      "updated_at": "2026-12-30"
+    },
+    {
+      "id": "L003",
+      "tier": "direct_enrich",
+      "branch": "maternal",
+      "target_ids": [
+        "@I7@"
+      ],
+      "place": "м. Брацлав, Подільська губернія",
+      "surnames": [
+        "Бондаренко",
+        "Мельник"
+      ],
+      "repository": "ДАВіО",
+      "collection": "Ф.904, оп. 11 — Подільська духовна консисторія (1880–1917)",
+      "status": "Checked",
+      "next_step": "Підтвердити просування кандидата C0003 після звірки віку.",
+      "updated_at": "2026-12-30"
+    }
+  ],
+  "checked_scopes": [
+    {
+      "date": "2026-12-30",
+      "lead_id": "L001",
+      "repo": "ДАПО",
+      "collection": "Ф.706, оп. 4, спр. 112",
+      "years": "1885-1887",
+      "roles": "birth",
+      "query": "Коваленко",
+      "hits": 1,
+      "status": "Checked"
+    },
+    {
+      "date": "2026-12-30",
+      "lead_id": "L003",
+      "repo": "ДАВіО",
+      "collection": "Ф.904, оп. 11, спр. 48",
+      "years": "1909-1911",
+      "roles": "all",
+      "query": "Бондаренко",
+      "hits": 1,
+      "status": "Checked"
+    },
+    {
+      "date": "2026-12-30",
+      "lead_id": "L002",
+      "repo": "ЦДІАК",
+      "collection": "Ф.127, оп. 1012, спр. 9999",
+      "years": "1890-1892",
+      "roles": "marriage",
+      "query": "Шевчук",
+      "hits": 0,
+      "status": "Blocked"
+    }
+  ],
+  "attention_queue": [
+    {
+      "lead_id": "L002",
+      "url": "https://cdiak.archives.gov.ua/",
+      "reason": "Демо-приклад справи, не оцифрованої онлайн (потрібен запит до читального залу)",
+      "added_at": "2026-12-30"
+    }
+  ]
+}

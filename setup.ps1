@@ -1,37 +1,66 @@
-﻿# One-click Windows PowerShell setup for Lineage Kit
+<#
+.SYNOPSIS
+    One-click setup for Lineage Kit v1.0.0 on Windows 11 / PowerShell.
+.DESCRIPTION
+    1. Creates local .venv (Python 3.11+) and optionally installs helper packages from requirements.txt.
+    2. Initializes local gitignored data/ from synthetic sample_data/ and activates .githooks leak-guard.
+    3. Validates GEDCOM, builds private & redacted public HTML trees, and runs leak-scan.
+#>
+[CmdletBinding()]
 param(
+    [switch]$SkipOptionalPackages,
     [switch]$OpenTree
 )
 
-$ErrorActionPreference = "Stop"
-Write-Host "==> Lineage Kit Setup (Windows)" -ForegroundColor Cyan
+Set-StrictMode -Version 3.0
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$env:PYTHONUTF8 = "1"
 
-if (-not (Test-Path ".venv")) {
-    Write-Host "Creating virtual environment (.venv)..."
+$RepoRoot = $PSScriptRoot
+Push-Location -LiteralPath $RepoRoot
+try {
+    $PyCmd = $null
     if (Get-Command py -ErrorAction SilentlyContinue) {
-        py -3 -m venv .venv
+        $PyCmd = @("py", "-3")
+    } elseif (Get-Command python -ErrorAction SilentlyContinue) {
+        $PyCmd = @("python")
     } else {
-        python -m venv .venv
+        throw "Python 3.11+ was not found in PATH. Install Python 3.11+ from https://www.python.org/downloads/"
     }
-}
 
-$py = Join-Path (Get-Location) ".venv\Scripts\python.exe"
-Write-Host "Installing optional helper packages..."
-& $py -m pip install --upgrade pip --quiet
-& $py -m pip install -r requirements.txt --quiet
+    $VenvPy = Join-Path $RepoRoot ".venv\Scripts\python.exe"
+    if (-not (Test-Path -LiteralPath $VenvPy)) {
+        Write-Host "[1/4] Creating virtual environment (.venv) ..." -ForegroundColor Cyan
+        if ($PyCmd.Count -gt 1) {
+            & $PyCmd[0] $PyCmd[1] -m venv .venv
+        } else {
+            & $PyCmd[0] -m venv .venv
+        }
+    }
 
-Write-Host "Validating demo GEDCOM tree..."
-& $py scripts/gedcom_tools.py validate data/family.ged
+    if (-not $SkipOptionalPackages -and (Test-Path -LiteralPath "requirements.txt")) {
+        Write-Host "[2/4] Installing optional acceleration packages (Pillow, rapidfuzz, curl_cffi) ..." -ForegroundColor Cyan
+        & $VenvPy -m pip install --upgrade pip --quiet
+        & $VenvPy -m pip install -r requirements.txt --quiet
+    } else {
+        Write-Host "[2/4] Using zero-dependency Python stdlib mode ..." -ForegroundColor Cyan
+    }
 
-Write-Host "Running Verification Gate & building interactive offline HTML trees..."
-& $py scripts/research_engine.py checkpoint
+    Write-Host "[3/4] Initializing local gitignored workspace & activating Git leak-guard hooks ..." -ForegroundColor Cyan
+    & $VenvPy lineage.py init
+    & $VenvPy lineage.py tree
 
-Write-Host "`n[DONE] Lineage Kit is ready!" -ForegroundColor Green
-Write-Host "  Private tree: exports\family_tree_private.html"
-Write-Host "  Public tree:  exports\family_tree_public.html"
-Write-Host "  New private workspace:"
-Write-Host "    .\.venv\Scripts\python.exe scripts/init_workspace.py --target-dir ..\my-family --root-name `"Ім'я Прізвище`" --place `"с. Назва`""
+    Write-Host "[4/4] Running workspace doctor & privacy leak-scan ..." -ForegroundColor Cyan
+    & $VenvPy lineage.py doctor
+    & $VenvPy lineage.py leak-scan --mode working-tree
+    & $VenvPy lineage.py leak-scan --mode exports
 
-if ($OpenTree -and (Test-Path "exports\family_tree_private.html")) {
-    Start-Process "exports\family_tree_private.html"
+    $PrivTree = Join-Path $RepoRoot "exports\family_tree_private.html"
+    Write-Host "`n[READY] Lineage Kit v1.0.0 is ready! Your data/ and exports/ folders are protected from Git leaks." -ForegroundColor Green
+    if ($OpenTree -and (Test-Path -LiteralPath $PrivTree)) {
+        Start-Process $PrivTree
+    }
+} finally {
+    Pop-Location
 }

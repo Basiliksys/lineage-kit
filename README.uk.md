@@ -1,96 +1,64 @@
 <p align="center">
-  <img src="assets/banner.svg" alt="Lineage Kit Banner" width="100%" />
+  <img src="assets/banner.svg" alt="Lineage Kit v1.0.0" width="900">
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <a href="README.uk.md">Українська</a>
+  <a href="README.md">English</a> · <strong>Українська</strong> · <a href="https://basiliksys.github.io/lineage-kit/"><strong>Інтерактивне Live-демо дерева</strong></a> · <a href="https://basiliksys.github.io/lineage-kit/health.html"><strong>Демо звіту здоровʼя та ROI</strong></a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/Basiliksys/lineage-kit/actions/workflows/tests.yml"><img src="https://github.com/Basiliksys/lineage-kit/actions/workflows/tests.yml/badge.svg" alt="CI" /></a>
-  <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+" />
-  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-2D5363" alt="Platform" />
-  <img src="https://img.shields.io/badge/Format-GEDCOM%205.5.1-5C4923" alt="GEDCOM 5.5.1" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-193628" alt="MIT License" /></a>
-</p>
+# Lineage Kit v1.0.0 — Локальна платформа української генеалогії та архівного пошуку
 
-**Lineage Kit** — готовий відкритий стартовий набір для архівної генеалогії з AI-агентами (Antigravity, OpenCode, Claude Code, Codex). Дозволяє за кілька хвилин розгорнути локальне робоче середовище з доказовою базою, перевіркою фактів і красивим офлайн-деревом — **без платних API**.
+**Lineage Kit** — автономна дослідницька система рівня комерційного продукту для ведення родоводу за стандартом **Genealogical Proof Standard (GPS)** та принципом **Zero-Direct-Mutation** (жоден ШІ-агент не змінює канонічний `family.ged` напряму).
 
-## Основні можливості
+Ядро працює на чистій стандартній бібліотеці **Python 3.11+** без платних API та обовʼязкових сторонніх пакетів.
 
-1. **Канонічний рушій GEDCOM 5.5.1 (`scripts/gedcom_tools.py`)** — валідація UTF-8 файлів, перерахунок дореволюційних дат (`ст. ст. → н. ст.`) та автоматична редакція живих родичів у `exports/family_public.ged`.
-2. **Двоетапний захищений staging (`scripts/research_engine.py`)** — жодна неперевірена знахідка не потрапляє одразу в дерево. Спершу цитати фіксуються в `data/evidence.jsonl` (`independence_group`), кандидати проходять `Verification Gate` (`gate --all`) і додаються в `data/family.ged` лише командою `promote <C####> --confirm`.
-3. **Інтерактивне офлайн HTML-дерево (`scripts/build_tree.py`)** — генерує автономні приватну та публічну (з прихованими живими) HTML-версії з режимами **Дерево, Віяло, Епохи, Зв'язки, Фокус, Список** та згрупованою за родами вкладкою **Кандидати**.
-4. **Локальний MCP-сервер і пошук** — stdio MCP (`lineage_mcp.py`), SQLite FTS5 (`lineage_fts_index.py`), нечіткий слов'янський матчинг (`slavic_linkage.py`) та аналіз графа (`lineage_analyzer.py`).
-5. **Інструменти для архівних сканів** — завантаження з Wikimedia Commons (`wikimedia_fetch.py`), GUI для PDF → JPG (`pdf_to_images_gui.py`), передобробка (`preprocess_scan.py`), SHA-256 хешування (`hash_artifact.py`), контакт-стрічки (`scan_montage.py`) та пошук по CSV/XLSX (`table_index.py`).
-6. **Архівні довідники (`references/`)** — перевірені MIT-гайди по UaRoots, регіональних архівах, метричних книгах, ПСВ, доказах, приватності та перевірці результатів пошуку.
+## 5 рівнів технічного захисту від витоку персональних даних
 
-## Архітектура
+Система спроєктована так, щоб будь-який користувач міг безпечно клонувати репозиторій без ризику випадково опублікувати власне дерево, живих родичів, скани документів або ключі API:
 
-```mermaid
-flowchart LR
-  S["Архівні скани і таблиці"] --> T["Офлайн-утиліти (hash, montage, table_index)"]
-  T --> E["Журнал доказів (data/evidence.jsonl)"]
-  E --> C["Черга кандидатів (data/candidates.json)"]
-  C --> G["Verification Gate (gate --all)"]
-  G --> P["Промоут зв'язку (promote --confirm)"]
-  P --> F["Канонічне дерево (data/family.ged)"]
-  F --> H["Офлайн HTML-дерево (private + public)"]
-```
+1. **Повна ізоляція робочих папок у Git та IDE:** каталоги `/data/`, `/exports/`, `/reports/`, `/scans/`, `/backups/`, `.env` та `lineage.config.json` жорстко виключені у `.gitignore`, `.cursorignore`, `.claudeignore` та `.aiexclude`. У Git зберігається лише 100% вигаданий демо-набір у `sample_data/` (`SYNTHETIC_DEMO_DATASET`).
+2. **Автоматичні перехоплювачі Git (`.githooks/pre-commit` і `.githooks/pre-push`):** активуються автоматично під час `python lineage.py init` (`setup.ps1` / `setup.sh`) і блокують коміт або пуш навіть після `git add -f`, якщо виявляють приватні папки, GEDCOM-записи, архівні PDF/зображення, токени API, статичні топіки `ntfy.sh`, локальні шляхи користувача чи особисті e-mail адреси.
+3. **Fail-Closed редакція живих осіб (поріг ≥ 105 років + усі 7 відмінків української мови):** під час побудови публічного дерева (`exports/family_tree_public.html`), публічного GEDCOM (`exports/family_public.ged`), бандла NotebookLM (`exports/notebooklm/`) та звітів (`reports/lineage_health_report.*`) усі особи без тегу `DEAT` і без підтвердженої дати народження старшої за 105 років приховуються разом із формами непрямих відмінків, по батькові та зменшувальними іменами в текстах `NOTE` і логах.
+4. **Блокування мережевої ексфільтрації в браузері (CSP Lock):** згенеровані HTML-дерева містять суворий заголовок `Content-Security-Policy: default-src 'none'; connect-src 'none'; form-action 'none'`, який фізично забороняє браузеру виконувати будь-які зовнішні мережеві запити.
+5. **Read-Only MCP-сервер із режимом `--redact-living` (`scripts/lineage_mcp.py`):** захист від виходу за межі каталогу (`safe_resolve_under`), блокування читання `.env` / `lineage.config.json` та прапорець `--redact-living` (`LINEAGE_MCP_REDACT_LIVING=1`), який вирізає дані живих родичів перед передачею відповідей у хмарні LLM.
 
 ## Швидкий старт
 
-### 1. Клонування і запуск в один клік
+### Варіант А — Робота в локальній папці `data/` (захищеній `.gitignore` та `.githooks`)
 
-**Windows (PowerShell):**
-```powershell
-git clone https://github.com/Basiliksys/lineage-kit.git
-cd lineage-kit
-.\setup.ps1 -OpenTree
-```
+- **Windows 11 (PowerShell):**
+  ```powershell
+  git clone https://github.com/Basiliksys/lineage-kit.git
+  cd lineage-kit
+  .\setup.ps1 -OpenTree
+  ```
+- **macOS / Linux:**
+  ```bash
+  git clone https://github.com/Basiliksys/lineage-kit.git
+  cd lineage-kit
+  ./setup.sh
+  ```
 
-**macOS / Linux:**
-```bash
-git clone https://github.com/Basiliksys/lineage-kit.git
-cd lineage-kit
-chmod +x setup.sh && ./setup.sh
-```
-
-Скрипт створює `.venv`, встановлює опційні бібліотеки з `requirements.txt`, перевіряє синтетичне демо-дерево та генерує `exports/family_tree_private.html` і `exports/family_tree_public.html`.
-
-### 2. Створення власного приватного проєкту
-
-Тримайте особисті дані **поза межами** репозиторію `lineage-kit`:
-
-```powershell
-.\.venv\Scripts\python.exe scripts/init_workspace.py --target-dir ..\my-family --root-name "Ім'я По-батькові Прізвище" --place "с. Назва, область"
-```
-
-## Основні команди
-
-| Команда | Призначення |
-|---|---|
-| `python scripts/gedcom_tools.py validate data/family.ged` | Валідація структури GEDCOM 5.5.1 |
-| `python scripts/gedcom_tools.py date 1898-04-05 --to-gregorian` | Перерахунок дати `ст. ст. → н. ст.` |
-| `python scripts/gedcom_tools.py redact data/family.ged exports/family_public.ged` | Експорт публічної версії без живих осіб |
-| `python scripts/research_engine.py brief --lead L001` | Компактний бриф для AI-агента |
-| `python scripts/research_engine.py add-evidence ...` | Додати первинну цитату в `data/evidence.jsonl` |
-| `python scripts/research_engine.py stage ...` | Додати кандидата в `data/candidates.json` |
-| `python scripts/research_engine.py gate --all` | Перевірити хронологію, омоніми та незалежність |
-| `python scripts/research_engine.py promote C0001 --confirm` | Перенести підтверджений зв'язок у `data/family.ged` |
-| `python scripts/research_engine.py checkpoint` | Валідація, синхронізація журналу і перезбірка HTML |
-| `python scripts/hash_artifact.py scans/file.jpg` | Обчислити SHA-256 хеш архівного скану |
-
-## Тестування
+### Варіант Б — Окрема приватна папка поза репозиторієм
 
 ```bash
-python -m unittest discover -s tests -v
+python scripts/init_workspace.py --target-dir ../my-family --root-name "Іван Петрович Коваленко" --place "м. Полтава"
 ```
 
-## Подяки
+## Основні команди (`python lineage.py`)
 
-Скрипти `hash_artifact.py`, `scan_montage.py`, `table_index.py` та 7 архівних довідників у `references/` запозичено за ліцензією MIT з репозиторію [DenisSergeevitch/ex-ussr-kinship-research](https://github.com/DenisSergeevitch/ex-ussr-kinship-research) (Copyright (c) 2026 Denis Shiryaev). Повний текст атрибуції — у [NOTICE.md](NOTICE.md).
+- `python lineage.py init` — Ініціалізація `data/` із `sample_data/`, встановлення `.githooks` та індексу SQLite FTS5
+- `python lineage.py doctor` — Перевірка цілісності GEDCOM 5.5.1/7.0, JSON/JSONL, конфігурації MCP та приватності експортів
+- `python lineage.py leak-scan --mode all` — Повний аудит робочого дерева, історії Git та публічних експортів на відсутність витоків
+- `python lineage.py tree` — Генерація інтерактивних офлайн-дерев (`exports/family_tree_private.html` та публічного `exports/family_tree_public.html`)
+- `python lineage.py analyze` — Аналіз здоровʼя графа, спорідненості (LCA) та пріоритетів архівного пошуку (Brick-Wall ROI)
+- `python lineage.py dossier` — Формування архівного плану дій та чернетки офіційного запиту до державного архіву
+- `python lineage.py export-nlm` — Експорт очищеного від живих осіб пакета для Google NotebookLM (`exports/notebooklm/`)
+- `python lineage.py gate --all` — Детермінований Verification Gate (хронологія, біологія, тезки, незалежність джерел)
+- `python lineage.py checkpoint` — Повний цикл валідації, експорту GEDCOM 7.0.18, редакції та оновлення HTML-дерев
+- `python lineage.py quality` — Статичний AST/безпековий аудит коду, скілів і CLI-прапорців у документації
+- `python lineage.py test` — Запуск повного набору автоматичних тестів
 
-## Ліцензія
+## Ліцензія та атрибуція
 
-Поширюється за ліцензією [MIT](LICENSE).
+Поширюється за ліцензією [MIT](LICENSE). Відомості про сторонні MIT-компоненти наведено у [NOTICE.md](NOTICE.md). Демонстраційний набір у `sample_data/` є повністю вигаданим і не містить жодних реальних персональних даних.

@@ -87,6 +87,7 @@ class PdfToImagesApp:
         self.preview_page = 1
         self._preview_photo: ImageTk.PhotoImage | None = None
         self._busy = False
+        self._cancel_export = threading.Event()
 
         self.var_pdf = tk.StringVar()
         self.var_pages = tk.StringVar()
@@ -412,6 +413,7 @@ class PdfToImagesApp:
         quality = int(self.var_quality.get())
 
         self._busy = True
+        self._cancel_export.clear()
         self.btn_export.configure(state="disabled")
         self.progress.configure(value=0, maximum=len(pages))
         self.var_status.set(f"Експортую {len(pages)} стор.…")
@@ -423,6 +425,8 @@ class PdfToImagesApp:
         )
         t.start()
 
+    MAX_EXPORT_PIXELS = 40_000_000
+
     def _run_export(
         self,
         pdf_path: Path,
@@ -432,35 +436,48 @@ class PdfToImagesApp:
         max_w: int,
         quality: int,
     ) -> None:
+        doc = None
+        sub = None
         try:
             out_dir.mkdir(parents=True, exist_ok=True)
             doc = fitz.open(str(pdf_path))
             if mode == "jpg":
                 for idx, p in enumerate(pages, start=1):
+                    if self._cancel_export.is_set():
+                        return
                     page = doc[p - 1]
-                    if max_w > 0:
-                        scale = min(2.0, max_w / max(page.rect.width, 1.0))
-                    else:
-                        scale = 1.0
+                    scale = min(2.0, max_w / max(page.rect.width, 1.0)) if max_w > 0 else 1.0
+                    est_px = (page.rect.width * scale) * (page.rect.height * scale)
+                    if est_px > self.MAX_EXPORT_PIXELS:
+                        scale *= (self.MAX_EXPORT_PIXELS / est_px) ** 0.5
                     pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), colorspace=fitz.csRGB, alpha=False)
                     pix.save(str(out_dir / f"page_{p:04d}.jpg"), jpg_quality=quality)
-                    self.root.after(0, self._update_progress, idx, len(pages), f"Збережено page_{p:04d}.jpg ({idx}/{len(pages)})")
+                    if not self._cancel_export.is_set():
+                        self.root.after(0, self._update_progress, idx, len(pages), f"Збережено page_{p:04d}.jpg ({idx}/{len(pages)})")
                 msg = f"Готово! Збережено {len(pages)} JPG у:\n{out_dir}"
             else:
                 sub = fitz.open()
                 for idx, p in enumerate(pages, start=1):
+                    if self._cancel_export.is_set():
+                        return
                     sub.insert_pdf(doc, from_page=p - 1, to_page=p - 1)
-                    self.root.after(0, self._update_progress, idx, len(pages), f"Додаю стор. {p} ({idx}/{len(pages)})")
+                    if not self._cancel_export.is_set():
+                        self.root.after(0, self._update_progress, idx, len(pages), f"Додаю стор. {p} ({idx}/{len(pages)})")
                 label = f"{pages[0]}-{pages[-1]}" if len(pages) > 1 else f"{pages[0]}"
                 out_pdf = out_dir / f"{pdf_path.stem}_pp_{label}.pdf"
                 sub.save(str(out_pdf), deflate=True, garbage=3)
-                sub.close()
                 mb = out_pdf.stat().st_size / 1e6
                 msg = f"Готово! Створено {out_pdf.name} ({mb:.2f} MB)"
-            doc.close()
-            self.root.after(0, self._finish_export, True, msg)
+            if not self._cancel_export.is_set():
+                self.root.after(0, self._finish_export, True, msg)
         except Exception as exc:
-            self.root.after(0, self._finish_export, False, f"Помилка експорту: {exc}")
+            if not self._cancel_export.is_set():
+                self.root.after(0, self._finish_export, False, f"Помилка експорту: {exc}")
+        finally:
+            if sub is not None:
+                sub.close()
+            if doc is not None:
+                doc.close()
 
     def _update_progress(self, value: int, total: int, text: str) -> None:
         self.progress.configure(value=value, maximum=total)
@@ -483,6 +500,7 @@ class PdfToImagesApp:
         os.startfile(str(out_dir))
 
     def _on_close(self) -> None:
+        self._cancel_export.set()
         if self.doc is not None:
             self.doc.close()
         self.root.destroy()

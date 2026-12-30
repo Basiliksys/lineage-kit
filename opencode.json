@@ -1,0 +1,67 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "omniroute/free-auto",
+  "mcp": {
+    "servers": {
+      "lineage": {
+        "type": "local",
+        "cwd": ".",
+        "command": [
+          "./.venv/Scripts/python.exe",
+          "scripts/lineage_mcp.py"
+        ],
+        "disabled": false
+      },
+      "gedcom": {
+        "type": "local",
+        "command": [
+          "./.venv/Scripts/python.exe",
+          "{env:GEDCOM_MCP_SERVER}"
+        ],
+        "disabled": true
+      },
+      "web-search": {
+        "type": "local",
+        "command": [
+          "{env:MY_LLMS_PYTHON}",
+          "{env:MY_LLMS_WEB_SEARCH_SERVER}"
+        ],
+        "disabled": true
+      },
+      "obscura": {
+        "type": "local",
+        "command": [
+          "{env:OBSCURA_EXE}",
+          "mcp"
+        ],
+        "disabled": true
+      },
+      "local-rag": {
+        "type": "local",
+        "command": [
+          "{env:MY_LLMS_PYTHON}",
+          "{env:MY_LLMS_LOCAL_RAG_SERVER}"
+        ],
+        "disabled": true
+      },
+      "playwright": {
+        "type": "local",
+        "command": [
+          "npx",
+          "-y",
+          "@playwright/mcp@latest"
+        ],
+        "disabled": true
+      },
+      "memory": {
+        "type": "local",
+        "command": [
+          "npx",
+          "-y",
+          "@modelcontextprotocol/server-memory"
+        ],
+        "disabled": true
+      }
+    }
+  }
+}

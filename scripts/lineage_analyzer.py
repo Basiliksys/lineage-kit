@@ -13,7 +13,9 @@ import argparse
 import html as html_lib
 import json
 import math
+import os
 import re
+import tempfile
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -24,7 +26,7 @@ from typing import Any
 # Constants & Archival Knowledge Base (Podillia / Kyiv / Przemyśl)
 # ---------------------------------------------------------------------------
 
-CURRENT_YEAR = 2026
+CURRENT_YEAR = datetime.now().year
 
 MONTH_MAP = {
     "JAN": 1, "FEB": 2, "MAR": 3, "APR": 4, "MAY": 5, "JUN": 6,
@@ -34,75 +36,98 @@ MONTH_MAP = {
 # Verified historical settlements & archival availability factors
 ARCHIVE_PLACE_RULES: list[tuple[re.Pattern[str], dict[str, Any]]] = [
     (
-        re.compile(r"(велик\w*\s+[ву]лиг|улиг|шпик[іи]в|тивр[іи]в|брацлав)", re.I),
+        re.compile(r"(полтав|миргород|лубн|пирятин|кременчук|лохвиц|гадяч)", re.I),
         {
-            "place_id": "velyka_vulyha",
-            "canonical": "с. Калинівка (демо-локація, Вінницька обл.)",
-            "availability": 0.90,
+            "place_id": "poltava_region",
+            "canonical": "Полтавська губ. / Полтавська обл.",
+            "availability": 0.88,
             "repos": [
-                "ДАВіО Ф.904 (метричні книги 1772–1925, ARCHIUM / FamilySearch)",
-                "ЦДІАК Ф.224 (метричні книги Подільської губ.)",
-                "genealogia.com.ua — парафії Тиврівського / Брацлавського пов.",
+                "ДАПО Ф.706 / Ф.801 (метричні книги та сповідні розписи Полтавської духовн. консисторії)",
+                "ЦДІАК Ф.127 / Ф.51 (документи Гетьманщини та козацьких полків)",
             ],
         },
     ),
     (
-        re.compile(r"(комаргород|ямп[іи]л|томашп[іи]л)", re.I),
-        {
-            "place_id": "komarhorod",
-            "canonical": "Комаргород (Ямпільський пов., Подільська губ.)",
-            "availability": 0.85,
-            "repos": [
-                "ДАВіО Ф.904 (метричні книги Ямпільського пов. 1793–1905)",
-                "ЦДІАК Ф.224 (сповідні розписи та метрики)",
-            ],
-        },
-    ),
-    (
-        re.compile(r"(бережан|київськ)", re.I),
-        {
-            "place_id": "berezhany_kyiv",
-            "canonical": "с. Бережани (демо-локація, Київська обл.)",
-            "availability": 0.70,
-            "repos": [
-                "ДАКО / ЦДІАК (перевірити парафію с. Бережани)",
-                "ЦДІАК Ф.127 (Київська єпархія)",
-            ],
-        },
-    ),
-    (
-        re.compile(r"(остр[іи]в|рокитн|б[іи]л\w*\s+церкв|ки[їи]в)", re.I),
+        re.compile(r"(кан[іи]в|б[іи]л\w*\s+церкв|черкас|чигирин|уман|переяслав|ки[їи]в)", re.I),
         {
             "place_id": "kyiv_region",
-            "canonical": "Київ / Острів (Київська губ. / обл.)",
-            "availability": 0.95,
+            "canonical": "Київська губ. / Київщина та Черкащина",
+            "availability": 0.92,
             "repos": [
-                "ЦДІАК Ф.127 (Київська духовна консисторія, FamilySearch #1503045)",
-                "ДАКО / Державний архів м. Києва",
+                "ЦДІАК Ф.127 (Київська духовна консисторія, FamilySearch / e-ресурс ЦДІАК)",
+                "ДАКО / ДАЧкО / Державний архів м. Києва",
             ],
         },
     ),
     (
-        re.compile(r"(перемишл|przemy[sś]l|галичин)", re.I),
-        {
-            "place_id": "przemysl",
-            "canonical": "Перемишль (Галичина / Підкарпатське воєв.)",
-            "availability": 0.85,
-            "repos": [
-                "Archiwum Państwowe w Przemyślu (Szukaj w Archiwach)",
-                "AGAD / греко-католицькі та римо-католицькі метрики Галичини",
-            ],
-        },
-    ),
-    (
-        re.compile(r"(в[іи]нниц|под[іи]л)", re.I),
+        re.compile(r"(брацлав|тульчин|ямп[іи]л|кам['’ʼ]?янец|проскур[іи]в|хмельниц|в[іи]нниц|под[іи]л)", re.I),
         {
             "place_id": "podillia_general",
-            "canonical": "Поділля / Вінницька обл.",
-            "availability": 0.75,
+            "canonical": "Подільська губ. / Вінницька та Хмельницька обл.",
+            "availability": 0.85,
             "repos": [
-                "ДАВіО Ф.904 (4 544 справ, 1772–1925)",
-                "ЦДІАК Ф.224 (2 947 справ, 1717–1925)",
+                "ДАВіО Ф.904 (метричні книги Подільської губ., ARCHIUM / FamilySearch)",
+                "ДАХмО Ф.315 (Подільська духовна консисторія, Вікіджерела / FamilySearch)",
+                "ЦДІАК Ф.224 (метричні книги та сповідні розписи Правобережжя)",
+            ],
+        },
+    ),
+    (
+        re.compile(r"(волин|житомир|луцьк|р[іи]вн|кременец|острог|ковел)", re.I),
+        {
+            "place_id": "volhynia_region",
+            "canonical": "Волинська губ. / Волинь",
+            "availability": 0.82,
+            "repos": [
+                "ДАЖО Ф.1 (Волинська духовна консисторія)",
+                "ДАРО / ДАВО / ДАТО (метричні книги парафій Волині)",
+            ],
+        },
+    ),
+    (
+        re.compile(r"(перемишл|przemy[sś]l|галич|льв[іи]в|терноп|стан[іи]слав|франк[іи]в)", re.I),
+        {
+            "place_id": "galicia_przemysl",
+            "canonical": "Галичина / Прикордоння",
+            "availability": 0.86,
+            "repos": [
+                "ЦДІАЛ Ф.201 (Греко-католицька митрополича консисторія, м. Львів)",
+                "Archiwum Państwowe w Przemyślu / AGAD (Szukaj w Archiwach)",
+            ],
+        },
+    ),
+    (
+        re.compile(r"(черн[іи]г[іи]в|н[іи]жин|батурин|козелец|новгород-с[іи]вер)", re.I),
+        {
+            "place_id": "chernihiv_region",
+            "canonical": "Чернігівська губ. / Чернігівщина",
+            "availability": 0.85,
+            "repos": [
+                "ДАЧО Ф.679 (Чернігівська духовна консисторія, e-архів ДАЧО)",
+                "ЦДІАК (ревізькі та полкові книги Лівобережжя)",
+            ],
+        },
+    ),
+    (
+        re.compile(r"(харк[іи]в|сум|охтирк|[іи]зюм|слобож)", re.I),
+        {
+            "place_id": "slobozhanshchyna_region",
+            "canonical": "Харківська губ. / Слобожанщина",
+            "availability": 0.84,
+            "repos": [
+                "ДАХО Ф.40 (Харківська духовна консисторія)",
+                "ДАСО (метричні книги Сумщини та Охтирського полку)",
+            ],
+        },
+    ),
+    (
+        re.compile(r"(одес|херсон|микола[їи]в|катеринослав|дн[іи]пр|запор[іи]ж)", re.I),
+        {
+            "place_id": "south_region",
+            "canonical": "Південні губернії / Причорноморʼя та Придніпровʼя",
+            "availability": 0.80,
+            "repos": [
+                "ДАОО Ф.37 / ДАХО / ДАДО / ДАМО (метричні книги Херсонської та Катеринославської єпархій)",
             ],
         },
     ),
@@ -146,16 +171,19 @@ class Person:
     source_quay: int = 0
     notes: list[str] = field(default_factory=list)
     occu: list[str] = field(default_factory=list)
+    has_resn_privacy: bool = False
     non_bio_famc: set[str] = field(default_factory=set)
     duplicate_xrefs: list[str] = field(default_factory=list)
 
     @property
     def is_living(self) -> bool:
+        if self.has_resn_privacy:
+            return True
         if self.is_dead_tag or self.deat_date.raw:
             return False
-        if self.birt_date.year is not None and (CURRENT_YEAR - self.birt_date.year) > 105:
-            return False
-        return self.birt_date.year is not None and (CURRENT_YEAR - self.birt_date.year) <= 105
+        if self.birt_date.year is None:
+            return True
+        return self.birt_date.year > (CURRENT_YEAR - 105)
 
 
 @dataclass
@@ -268,7 +296,7 @@ def parse_gedcom_date(raw: str) -> ParsedDate:
                 year = int(m_iso.group(1))
                 month = int(m_iso.group(2))
                 day = int(m_iso.group(3)) if m_iso.group(3) else None
-            else:
+            elif year is None:
                 m_y = re.search(r"\b(1[5-9]\d{2}|20[0-2]\d)\b", up)
                 if m_y:
                     year = int(m_y.group(1))
@@ -287,7 +315,7 @@ def parse_gedcom(ged_path: Path) -> tuple[dict[str, Person], dict[str, Family]]:
 
     line_re = re.compile(r"^\s*(\d+)\s+(?:(@[^@]+@)\s+)?([A-Z0-9_]+)(?:\s+(.*))?$")
 
-    for raw_line in text.splitlines():
+    for raw_line in re.split(r"\r\n|\r|\n", text):
         m = line_re.match(raw_line)
         if not m:
             continue
@@ -332,8 +360,10 @@ def parse_gedcom(ged_path: Path) -> tuple[dict[str, Person], dict[str, Family]]:
                     cur_obj.name = val.replace("/", "").strip()
                 elif tag == "SEX":
                     cur_obj.sex = val[:1].upper() if val else "U"
-                elif tag == "DEAT":
+                elif tag in ("DEAT", "BURI"):
                     cur_obj.is_dead_tag = True
+                elif tag == "RESN" and val.lower() in ("privacy", "confidential", "locked"):
+                    cur_obj.has_resn_privacy = True
                 elif tag == "FAMC" and val:
                     cur_obj.famc.append(val)
                 elif tag == "FAMS" and val:
@@ -721,8 +751,8 @@ def score_completeness_and_brick_walls(
             "suggested_repos": best_place["repos"],
         }
 
-        # Brick-Wall Priority Score (only for ancestors missing >=1 parent & not young living)
-        if num_parents < 2 and (not living or (p.birt_date.year and p.birt_date.year < 1965)):
+        # Brick-Wall Priority Score (strictly deceased ancestors missing >=1 parent; never expose living relatives)
+        if num_parents < 2 and not living:
             # G: generation proximity (higher when closer to root descendants)
             g_term = max(0.2, 1.0 - (max_gen_depth[px] / max(1, max_depth + 1)) * 0.4)
             # A: archival availability (0.15 if <75y ДРАЦС restriction)
@@ -958,7 +988,60 @@ def find_kinship(
 # Report Generation (JSON, Markdown, Self-Contained HTML)
 # ---------------------------------------------------------------------------
 
-def analyze_gedcom(ged_path: Path) -> dict[str, Any]:
+def _atomic_write_text(path: Path, content: str, encoding: str = "utf-8") -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding=encoding, newline="\n") as fh:
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def redact_report_living_pii(report: dict[str, Any], persons: dict[str, Person]) -> dict[str, Any]:
+    living_names = [
+        p.name.strip()
+        for p in persons.values()
+        if p.is_living and p.name and len(p.name.strip()) >= 3
+    ]
+    cbp: dict[str, dict[str, Any]] = {}
+    for xref, rec in (report.get("completeness_by_person") or {}).items():
+        if rec.get("is_living"):
+            cbp[xref] = {
+                "xref": xref,
+                "name": f"Приховано ({xref})",
+                "birth_year": None,
+                "is_living": True,
+                "completeness_pct": rec.get("completeness_pct"),
+                "parents_count": rec.get("parents_count"),
+                "descendants": rec.get("descendants"),
+                "missing_fields": rec.get("missing_fields", []),
+                "place_canonical": "Приховано",
+                "suggested_repos": [],
+            }
+        else:
+            cbp[xref] = rec
+    report["completeness_by_person"] = cbp
+    report["top_brick_walls"] = [
+        bw for bw in report.get("top_brick_walls", [])
+        if not persons.get(bw.get("xref", ""), Person(xref="")).is_living
+    ]
+    if living_names:
+        pat = re.compile("|".join(re.escape(n) for n in sorted(living_names, key=len, reverse=True)), re.I)
+        for f in report.get("findings", []):
+            if isinstance(f.get("message"), str):
+                f["message"] = pat.sub("[REDACTED]", f["message"])
+    return report
+
+
+def analyze_gedcom(ged_path: Path, redact_living: bool = True) -> dict[str, Any]:
     persons, families = parse_gedcom(ged_path)
     findings = audit_integrity(persons, families)
     scores, brick_walls = score_completeness_and_brick_walls(persons, families)
@@ -974,7 +1057,7 @@ def analyze_gedcom(ged_path: Path) -> dict[str, Any]:
     # Health score starts at 100, penalizes errors strongly, warnings lightly
     health_score = max(0.0, round(100.0 - err_n * 12.0 - min(warn_n, 25) * 1.2, 1))
 
-    return {
+    rep = {
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "source_file": ged_path.name,
         "summary": {
@@ -991,6 +1074,9 @@ def analyze_gedcom(ged_path: Path) -> dict[str, Any]:
         "top_brick_walls": brick_walls[:15],
         "completeness_by_person": scores,
     }
+    if redact_living:
+        rep = redact_report_living_pii(rep, persons)
+    return rep
 
 
 def render_markdown_report(report: dict[str, Any]) -> str:
@@ -1046,7 +1132,7 @@ def render_html_report(report: dict[str, Any]) -> str:
             f"<td>{esc(f['message'])}</td></tr>"
         )
     return f"""<!DOCTYPE html>
-<html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none';">
 <title>Аудит родоводу — {esc(report['source_file'])}</title>
 <style>
 body{{font-family:system-ui,-apple-system,sans-serif;background:#f8f6f1;color:#1e293b;margin:0;padding:24px;line-height:1.5}}
@@ -1064,6 +1150,7 @@ th{{background:#1a4b8c;color:#fff;font-weight:600}}
 .sev.warn{{background:#fef3c7;color:#92400e}}
 .sev.info{{background:#e0f2fe;color:#075985}}
 .muted{{color:#64748b}}
+@media print{{body{{background:#fff;padding:0}}table,.kpi{{box-shadow:none;break-inside:avoid}}}}
 </style></head><body><div class="wrap">
 <h1>Звіт аудиту родоводу — {esc(report['source_file'])}</h1>
 <p class="muted">Згенеровано {esc(report['generated_at'])} · Lineage Analyzer (офлайн, без зовнішніх залежностей)</p>
@@ -1098,14 +1185,17 @@ def main(argv: list[str] | None = None) -> int:
     report = analyze_gedcom(args.gedcom)
     if args.out_dir:
         args.out_dir.mkdir(parents=True, exist_ok=True)
-        (args.out_dir / "lineage_health_report.json").write_text(
-            json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+        _atomic_write_text(
+            args.out_dir / "lineage_health_report.json",
+            json.dumps(report, ensure_ascii=False, indent=2) + "\n",
         )
-        (args.out_dir / "lineage_health_report.md").write_text(
-            render_markdown_report(report), encoding="utf-8"
+        _atomic_write_text(
+            args.out_dir / "lineage_health_report.md",
+            render_markdown_report(report),
         )
-        (args.out_dir / "lineage_health_report.html").write_text(
-            render_html_report(report), encoding="utf-8"
+        _atomic_write_text(
+            args.out_dir / "lineage_health_report.html",
+            render_html_report(report),
         )
 
     s = report["summary"]

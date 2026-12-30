@@ -1,8 +1,68 @@
-# Research Algorithm & Lossless Staging
+# Research Algorithm & Token Hygiene (`docs/RESEARCH_ALGORITHM.md`)
 
-1. **Compact Sprint Brief:** Start each research cycle with `python scripts/research_engine.py brief --lead L001` instead of loading the entire GEDCOM file into context.
-2. **Primary-Source Capture:** Save archival scans under `scans/`, hash each file with `scripts/hash_artifact.py`, and transcribe verbatim quotes (keeping original pre-reform spelling like `ѣ`, `і`, `ъ`, `ѳ`).
-3. **Append-Only Evidence (`data/evidence.jsonl`):** Assign an `independence_group` so mirrors and copies of the same act never count as two independent sources.
-4. **Staging & Verification Gate (`data/candidates.json`):** Stage candidate individuals/links via `stage` and run `gate --all` to check chronology, homonyms, calendar style, and independence groups.
-5. **Direct-Link Promotion Only (`data/family.ged`):** Promote a candidate via `promote <C####> --confirm` **only** when a direct parent-child or spouse link to the existing tree is proven and approved by the researcher.
-6. **Checkpoint:** Run `python scripts/research_engine.py checkpoint` to validate GEDCOM 5.5.1, sync `data/research_log.md`, redact living relatives into `exports/family_public.ged`, and regenerate both interactive offline HTML trees.
+Єдиний стандарт дослідження родоводу для **Antigravity (OmniRoute)** та **OpenCode (GedcomMCP)**.
+Мета: **економія 70–85% токенів без lossy-компресії** та **нуль помилкових злиттів у `data/family.ged`**.
+
+## 1. Двоконтурна схема зберігання (Lossless Staging)
+
+Жодна знахідка з веб-пошуку, індексів чи OCR не пишеться напряму в `data/family.ged`:
+
+1. **`data/evidence.jsonl`** (append-only) — повні первинні цитати, архівні шифри (`ф., оп., спр., арк.`), `independence_group`, GPS-класифікація (`source_form`, `info_quality`, `utility`) та пари дат `ст. ст.` / `н. ст.`.
+2. **`data/candidates.json`** — staging-кандидати (`new_person`, `update_person`, `link_family`) із детермінованим статусом (`hypothesis` / `single-source` / `corroborated` / `contradicted` / `promoted`) і реєстром відкинутих омонімів `rejected_matches`.
+3. **`data/family.ged`** — канонічне дерево; оновлення лише через `scripts/research_engine.py promote <C####> --confirm` (після проходження `Verification Gate` та підтвердження користувача).
+
+> **Компресія промптів у OmniRoute:** тримати вимкненою (`strategy: off`), щоб дореволюційна орфографія (`ѣ`, `і`, `ъ`), прізвища й архівні шифри ніколи не спотворювались.
+
+## 2. 3-рівневий каскад моделей (OmniRoute)
+
+| Рівень | Інструмент / комбо | Призначення |
+|---|---|---|
+| **Tier 0 (0 токенів)** | `scripts/research_engine.py`, `scripts/gedcom_tools.py`, `scripts/build_tree.py` | Збірка `Sprint Brief`, фільтрація HTML (`filter-html`), конвертація дат `ст. ст./н. ст.`, `Verification Gate`, підрахунок `independence_group`, перебудова HTML-дерева. |
+| **Tier 1 (швидко/безкоштовно)** | OmniRoute `free-fast` або `free-local` (Ollama) | Перетворення відфільтрованих фрагментів каталогів у структурований JSON, генерація правописних варіантів запитів. |
+| **Tier 2 (сильний reasoning)** | OmniRoute `free-reasoning` або головна модель | Розмежування омонімів, аналіз конфліктів між джерелами, GPS proof argument, фінальна перевірка перед `promote`. |
+| **Tier Vision (Triage)** | OmniRoute `free-vision` (`scripts/omniroute_vision_triage.py`) | Масовий первинний пошук прізвищ по сканах у `scans/`. |
+| **Tier Vision (Verify)** | Gemini Developer API (`scripts/gemini_vision_verify.py`, default `gemini-4-neon --thinking-level low`) | Stateless high-res верифікація хітів і `[UNTRUSTED]` сторінок (`1 скан = 1 запит`, `~$0.03/скан`, бюджет **`$10.00/міс ± $0.30`**, авто-стоп на `$10.30`). |
+
+## 3. Обмежений цикл спринту (Bounded Sprint Loop)
+
+1. **Старт (без читання всього дерева):**
+   ```powershell
+   .\.venv\Scripts\python.exe scripts/research_engine.py brief --lead L001
+   ```
+   Видає ≤ 4 500 символів (~1 000 токенів): локальний підграф ±2 кроки, релевантні рядки з `gazetteer_and_variants.md`, відкриті кандидати, вже перевірені `checked_scopes` і `rejected_matches`.
+2. **Збір і поза-LLM фільтрація:**
+   Сирий HTML каталогів пропускати через `filter-html` (або `context-mode`) **перед** передачею в модель:
+   ```powershell
+   .\.venv\Scripts\python.exe scripts/research_engine.py filter-html page.html --keywords "Коваленко,Миргород,Данило"
+   ```
+3. **Stateless high-res верифікація сканів (замість відкриття `.jpg` у чаті Antigravity):**
+   Для всіх хітів і `[UNTRUSTED]` сторінок із `scans/HANDOFF.md` або `triage.json` спочатку запускай:
+   ```powershell
+   .\.venv\Scripts\python.exe scripts/gemini_vision_verify.py --from-triage "<DIR>/triage.json" --targets "<SURNAMES>" --model gemini-4-neon --thinking-level low --out-json "<DIR>/verified.json" --out-md "<DIR>/verified.md"
+   ```
+   Ліміт бюджету API: **`$10.00/міс`** (допустиме коливання **`±$0.30`**, авто-стоп на **`$10.30`** у `data/gemini_spend_ledger.jsonl`). Після досягнення ліміту (код виходу `2`) подальшу перевірку сканів напряму бере на себе Antigravity до наступного місяця.
+   Antigravity читає **лише** `<DIR>/verified.md` (або `<DIR>/verified.json`), проводить GPS/хронологічний аудит і виконує `add-evidence` / `stage` / `gate`. Відкривати оригінальний `.jpg` напряму в чаті Antigravity дозволено для підтверджених хітів, записів із `confidence == "low"` або конфлікту джерел.
+4. **Фіксація доказів і staging:**
+   ```powershell
+   .\.venv\Scripts\python.exe scripts/research_engine.py add-evidence --repo "ДАВіО" --citation "ф. ..., оп. ..., спр. ..., арк. ..." --group "unique-act-id" --form original --quality primary --utility direct --old-date 1895-05-10 --quote "..."
+   .\.venv\Scripts\python.exe scripts/research_engine.py stage --kind new_person --branch maternal --target @I4@ --payload-json '{...}' --evidence E0001
+   ```
+4. **Детермінована перевірка анти-пасток (`Verification Gate`):**
+   ```powershell
+   .\.venv\Scripts\python.exe scripts/research_engine.py gate --all
+   ```
+   Перевіряє: біологічні/хронологічні обмеження, потенційні омоніми (±5 років), групи незалежності (дзеркала = 1 джерело), стиль календаря до лютого 1918, анти-регресію (`rejected_matches`).
+5. **Огляд користувачем і промоушн:**
+   - Візуальний огляд у `exports/family_tree_private.html` → вкладка **«Кандидати»**.
+   - Попередній перегляд змін: `research_engine.py promote C0001` (без запису).
+   - Підтверджений запис у `family.ged`: `research_engine.py promote C0001 --confirm`.
+   - Відхилення омоніма: `research_engine.py reject C0001 --reason "..."`.
+6. **Чекпоінт наприкінці спринту:**
+   ```powershell
+   .\.venv\Scripts\python.exe scripts/research_engine.py log-scope --lead L001 --repo "ДАВіО" --collection "..." --years "1863-1920" --roles "birth,parents" --query "Коваленко" --hits 0 --status Negative
+   .\.venv\Scripts\python.exe scripts/research_engine.py sync-log
+   .\.venv\Scripts\python.exe scripts/build_tree.py
+   ```
+   > **Правило позитивного контролю:** статус `Negative` ставиться **лише** після підтвердження, що колекція реально проіндексована/читабельна (позитивний контроль). Якщо сторінка є JS-SPA, повернула `403`, або вимагає CAPTCHA/логін — фіксуйте `Unverified-Empty` або `Blocked` (`--blocked-url`), а не `Negative`.
+   >
+   > Для нових відкритих лідів використовуйте `research_engine.py add-lead`; для безпечної передачі кириличного JSON у PowerShell 5.1 — `research_engine.py stage --payload-stdin`.

@@ -28,20 +28,45 @@ if str(SCRIPT_DIR) not in sys.path:
 
 import lineage_fts_index  # noqa: E402
 
-# Canonical historical -> modern Ukrainian toponym aliases (generic template; extend with your own parishes)
+# Canonical historical -> modern Ukrainian toponym aliases (extensible via data/toponym_aliases.json)
 TOPONYM_ALIASES: dict[str, str] = {
-    "калиновка": "калинівка",
-    "калинівка": "калинівка",
-    "бережаны": "бережани",
-    "бережани": "бережани",
-    "остров": "острів",
-    "острів": "острів",
-    "киев": "київ",
-    "кіевъ": "київ",
-    "київ": "київ",
-    "винница": "вінниця",
+    "єлисаветград": "кропивницький",
+    "елисаветград": "кропивницький",
+    "кіровоград": "кропивницький",
+    "катеринослав": "дніпро",
+    "екатеринослав": "дніпро",
+    "дніпропетровськ": "дніпро",
+    "проскурів": "хмельницький",
+    "проскуров": "хмельницький",
+    "станіславів": "івано-франківськ",
+    "станиславов": "івано-франківськ",
+    "олександрівськ": "запоріжжя",
+    "александровск": "запоріжжя",
+    "ровно": "рівне",
+    "каменец-подольский": "камʼянець-подільський",
+    "кам'янець-подільський": "камʼянець-подільський",
+    "миргородъ": "миргород",
+    "миргород": "миргород",
+    "каневъ": "канів",
+    "канев": "канів",
+    "канів": "канів",
+    "брацлавъ": "брацлав",
+    "брацлав": "брацлав",
     "вінниця": "вінниця",
+    "винница": "вінниця",
+    "полтава": "полтава",
+    "киев": "київ",
+    "київ": "київ",
 }
+_custom_topo = SCRIPT_DIR.parent / "data" / "toponym_aliases.json"
+if _custom_topo.is_file():
+    try:
+        import json as _json
+        _loaded_topo = _json.loads(_custom_topo.read_text(encoding="utf-8"))
+        if isinstance(_loaded_topo, dict):
+            TOPONYM_ALIASES.update({str(k).casefold().strip(): str(v).casefold().strip() for k, v in _loaded_topo.items()})
+    except Exception:
+        pass
 
 # Canonical Slavic given-name aliases (Ukrainian <-> Imperial Russian / Church Slavonic)
 GIVEN_NAME_ALIASES: dict[str, str] = {
@@ -80,9 +105,25 @@ def _clean_key(text: str) -> str:
     return " ".join(s.split())
 
 
+_DISTRICT_QUAL_RE = re.compile(r"([а-яіїєґʼ'a-z\-]{4,}(?:ськ|цьк|зьк))(?:ого|ому|им|ій)?\s+(?:р-н|район|пов|уезд|уїзд)", re.I)
+
+
 @lru_cache(maxsize=8192)
 def canonicalize_toponym(place: str) -> str:
     key = _clean_key(place)
+    # Anti-trap (homonym villages across different raions/uyezds): preserve explicit district qualifier
+    m_qual = _DISTRICT_QUAL_RE.search(key)
+    if key in TOPONYM_ALIASES:
+        base = TOPONYM_ALIASES[key]
+        return f"{base} ({lineage_fts_index.normalize_slavic(m_qual.group(1))})" if m_qual else base
+    for alias, canon in TOPONYM_ALIASES.items():
+        if re.search(rf"(?<!\w){re.escape(alias)}(?!\w)", key):
+            return f"{canon} ({lineage_fts_index.normalize_slavic(m_qual.group(1))})" if m_qual else canon
+    if m_qual:
+        tokens = [t for t in key.split() if t not in ("с", "м", "м-ко", "село", "місто", "містечко", "д", "х")]
+        head = tokens[0] if tokens else key
+        return f"{lineage_fts_index.normalize_slavic(head)} ({lineage_fts_index.normalize_slavic(m_qual.group(1))})"
+    return lineage_fts_index.normalize_slavic(key)
     if key in TOPONYM_ALIASES:
         return TOPONYM_ALIASES[key]
     for alias, canon in TOPONYM_ALIASES.items():
@@ -177,7 +218,7 @@ def strip_slavic_feminine_suffix(surname: str) -> str:
 def dual_dm_keys(surname: str) -> set[str]:
     """Emit Daitch-Mokotoff codes for raw, feminine-stripped, and prothetic-i-stripped forms.
 
-    Fixes prothetic `і-` mismatch (e.g. `Іваненко` vs `Иваненко`).
+    Fixes prothetic `і-` mismatch (e.g. `Коваленко` -> 086500 vs `Іосипенко` -> 186570).
     """
     raw = str(surname or "").strip()
     if not raw:
@@ -393,7 +434,19 @@ def score_candidate_pair(rec_a: dict[str, Any], rec_b: dict[str, Any]) -> dict[s
         ):
             soft_flags.append("parent_child_collision")
 
+    # Village namesake guards (R05): distinct house numbers or conflicting spouses in the same village
+    ha = str(rec_a.get("house_number") or "").strip()
+    hb = str(rec_b.get("house_number") or "").strip()
+    if ha and hb and ha != hb and place_match:
+        soft_flags.append(f"house_number_conflict:{ha}!={hb}")
+    sa = str(rec_a.get("spouse") or "").strip()
+    sb = str(rec_b.get("spouse") or "").strip()
+    if sa and sb and jaro_winkler(lineage_fts_index.normalize_slavic(sa), lineage_fts_index.normalize_slavic(sb)) < 0.78:
+        soft_flags.append(f"spouse_conflict:{sa}!={sb}")
+
     score = fs_prob
+    if any(f.startswith(("house_number_conflict:", "spouse_conflict:")) for f in soft_flags):
+        score = min(score, 0.75)
     if score >= 0.82:
         rec = "REVIEW_HIGH"
     elif score >= 0.62:
@@ -467,6 +520,89 @@ def generate_candidate_pairs(records: list[dict[str, Any]]) -> list[tuple[int, i
                 ib = idxs[b]
                 pairs.add((ia, ib) if ia < ib else (ib, ia))
     return sorted(pairs)
+
+
+try:
+    from rapidfuzz import fuzz as _rf_fuzz  # type: ignore[import-not-found]
+    from rapidfuzz import process as _rf_process  # type: ignore[import-not-found]
+    from rapidfuzz.distance import Levenshtein as _rf_lev  # type: ignore[import-not-found]
+    HAS_RAPIDFUZZ = True
+except ImportError:
+    _rf_fuzz = None
+    _rf_process = None
+    _rf_lev = None
+    HAS_RAPIDFUZZ = False
+
+
+def _require_strict_int(value: int | None, name: str) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f"{name} must be int or None (RapidFuzz 4.0+ strictness), got {type(value).__name__}")
+    return value
+
+
+def rank_name_candidates(
+    query: str,
+    choices: list[str],
+    *,
+    score_cutoff: float = 75.0,
+    limit: int = 10,
+    max_edit_distance: int | None = None,
+) -> list[dict[str, Any]]:
+    """Rank fuzzy historical Slavic name candidates strictly for human review (auto_merge=False).
+
+    Uses RapidFuzz 4.0+ when installed (enforcing strict int parameters), with a
+    deterministic pure-Python jaro_winkler fallback when RapidFuzz is absent.
+    """
+    limit_i = _require_strict_int(limit, "limit")
+    dist_i = _require_strict_int(max_edit_distance, "max_edit_distance")
+    q_norm = strip_slavic_feminine_suffix(canonicalize_given_name(_clean_key(query)))
+    c_norms = [strip_slavic_feminine_suffix(canonicalize_given_name(_clean_key(c))) for c in choices]
+
+    if HAS_RAPIDFUZZ and _rf_process is not None and _rf_fuzz is not None and _rf_lev is not None:
+        if dist_i is not None:
+            raw = _rf_process.extract(
+                q_norm, c_norms, scorer=_rf_lev.distance, score_cutoff=dist_i, limit=limit_i
+            )
+            return [
+                {
+                    "choice": choices[idx],
+                    "score": round(100.0 * (1.0 - dist / max(len(q_norm), len(c_norms[idx]), 1)), 2),
+                    "index": idx,
+                    "match_method": "rapidfuzz_levenshtein",
+                    "auto_merge": False,
+                }
+                for _, dist, idx in raw
+            ]
+        raw = _rf_process.extract(
+            q_norm, c_norms, scorer=_rf_fuzz.WRatio, score_cutoff=float(score_cutoff), limit=limit_i
+        )
+        return [
+            {
+                "choice": choices[idx],
+                "score": round(float(score), 2),
+                "index": idx,
+                "match_method": "rapidfuzz_wratio",
+                "auto_merge": False,
+            }
+            for _, score, idx in raw
+        ]
+
+    # Deterministic pure-Python fallback using jaro_winkler
+    out: list[dict[str, Any]] = []
+    for idx, norm in enumerate(c_norms):
+        sc = round(100.0 * jaro_winkler(q_norm, norm), 2)
+        if sc >= score_cutoff:
+            out.append({
+                "choice": choices[idx],
+                "score": sc,
+                "index": idx,
+                "match_method": "python_jaro_winkler",
+                "auto_merge": False,
+            })
+    out.sort(key=lambda item: (-item["score"], item["index"]))
+    return out[:limit_i] if limit_i is not None else out
 
 
 def build_parser() -> argparse.ArgumentParser:
