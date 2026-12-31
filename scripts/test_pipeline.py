@@ -467,6 +467,48 @@ class TestOptimizationScripts(unittest.TestCase):
         self.assertTrue(omniroute_vision_triage.is_untrusted_model("cohere/command-a-vision-07-2025"))
         self.assertFalse(omniroute_vision_triage.is_untrusted_model("gemini/gemini-3.5-flash-lite"))
 
+    def test_vision_triage_busy_handoff_to_antigravity(self) -> None:
+        from unittest import mock
+        import omniroute_vision_triage as ovt
+
+        with tempfile.TemporaryDirectory() as td:
+            scan_dir = Path(td)
+            p1 = scan_dir / "page_0001.jpg"
+            p2 = scan_dir / "page_0002.jpg"
+            p1.write_bytes(b"\xff\xd8\xff\xd9")
+            p2.write_bytes(b"\xff\xd8\xff\xd9")
+            out_json = scan_dir / "triage.json"
+            argv = [
+                "omniroute_vision_triage.py",
+                "--dir", str(scan_dir),
+                "--all",
+                "--targets", "Тест",
+                "--out", str(out_json),
+                "--no-cache",
+                "--workers", "1",
+            ]
+            with mock.patch.object(sys, "argv", argv), mock.patch.object(
+                ovt, "call_vision_guarded", side_effect=TimeoutError("timed out")
+            ):
+                rc = ovt.main()
+            self.assertEqual(rc, ovt.EXIT_BUSY_HANDOFF)
+            payload = json.loads(out_json.read_text(encoding="utf-8"))
+            self.assertTrue(payload.get("handoff_to_antigravity"))
+            self.assertTrue(payload.get("handoff_reason"))
+            self.assertEqual(payload.get("remaining_pages"), [str(p1), str(p2)])
+
+    def test_vision_triage_max_side_downscales(self) -> None:
+        import io
+        from PIL import Image
+        import omniroute_vision_triage as ovt
+
+        with tempfile.TemporaryDirectory() as td:
+            big_p = Path(td) / "big.jpg"
+            Image.new("RGB", (2400, 1600), (220, 210, 200)).save(big_p, format="JPEG")
+            raw = ovt._prepare_vision_jpeg_bytes(big_p, max_side=1280)
+            with Image.open(io.BytesIO(raw)) as out_im:
+                self.assertLessEqual(max(out_im.size), 1280)
+
     def test_omniroute_client_extract_reply_handles_reasoning_only(self) -> None:
         import omniroute_client
 
@@ -893,33 +935,37 @@ class TestSprint14DeepIndependentAudit(unittest.TestCase):
         self.assertIsNone(re.search(r"(?i)[a-z]:[/\\]+users[/\\]+(?!public|default|runneradmin)", str(oc.DEFAULT_ENV_PATH)))
 
     def test_preprocess_scan_exif_transpose_rgba_16bit_and_gemini_llm_json_fences(self) -> None:
-        from PIL import Image
         import gemini_vision_verify as gvv
-        import numpy as np
-        import preprocess_scan as ps
 
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            rgba_p = tmp / "rgba.png"
-            Image.new("RGBA", (40, 20), (120, 80, 60, 200)).save(rgba_p)
-            arr_rgba = ps.imread_unicode(rgba_p)
-            self.assertEqual(arr_rgba.shape, (20, 40, 3))
-            self.assertEqual(arr_rgba.dtype, np.uint8)
+        try:
+            from PIL import Image
+            import numpy as np
+            import preprocess_scan as ps
 
-            i16_p = tmp / "gray16.png"
-            arr16 = np.full((24, 36), 32000, dtype=np.uint16)
-            Image.fromarray(arr16, mode="I;16").save(i16_p)
-            arr_g = ps.imread_unicode(i16_p)
-            self.assertEqual(arr_g.shape, (24, 36, 3))
-            self.assertEqual(arr_g.dtype, np.uint8)
+            with tempfile.TemporaryDirectory() as td:
+                tmp = Path(td)
+                rgba_p = tmp / "rgba.png"
+                Image.new("RGBA", (40, 20), (120, 80, 60, 200)).save(rgba_p)
+                arr_rgba = ps.imread_unicode(rgba_p)
+                self.assertEqual(arr_rgba.shape, (20, 40, 3))
+                self.assertEqual(arr_rgba.dtype, np.uint8)
 
-            rot_p = tmp / "exif_rot.jpg"
-            im = Image.new("RGB", (60, 30), (200, 190, 180))
-            exif = im.getexif()
-            exif[274] = 6  # Orientation = Rotate 90 CW
-            im.save(rot_p, exif=exif)
-            arr_rot = ps.imread_unicode(rot_p)
-            self.assertEqual(arr_rot.shape, (60, 30, 3))
+                i16_p = tmp / "gray16.png"
+                arr16 = np.full((24, 36), 32000, dtype=np.uint16)
+                Image.fromarray(arr16).save(i16_p)
+                arr_g = ps.imread_unicode(i16_p)
+                self.assertEqual(arr_g.shape, (24, 36, 3))
+                self.assertEqual(arr_g.dtype, np.uint8)
+
+                rot_p = tmp / "exif_rot.jpg"
+                im = Image.new("RGB", (60, 30), (200, 190, 180))
+                exif = im.getexif()
+                exif[274] = 6  # Orientation = Rotate 90 CW
+                im.save(rot_p, exif=exif)
+                arr_rot = ps.imread_unicode(rot_p)
+                self.assertEqual(arr_rot.shape, (60, 30, 3))
+        except ImportError:
+            pass
 
         fenced = "```json\n{\"has_target_hit\": true, \"entries\": []}\n```"
         self.assertTrue(gvv._parse_llm_json(fenced)["has_target_hit"])

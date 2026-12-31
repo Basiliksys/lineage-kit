@@ -187,6 +187,7 @@ class TestLineageMcpServer(unittest.TestCase):
                 [sys.executable, str(OUT_DIR / "lineage_mcp.py"), "--readonly", "--data-dir", str(REAL_DATA_DIR), "--repo-root", str(REAL_DATA_DIR), "--db-path", str(db)],
                 input=stdin_data,
                 text=True,
+                encoding="utf-8",
                 capture_output=True,
                 check=True,
             )
@@ -626,7 +627,10 @@ class TestSprint2DiscoveryTriageAndSearch(unittest.TestCase):
         self.assertEqual(probes[0], prev_probes)
 
     def test_preprocess_dual_channel_sauvola_and_header_crop(self) -> None:
-        import numpy as np
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("optional numpy not installed")
         import preprocess_scan as ps
         gray = np.full((200, 300), 220, dtype=np.uint8)
         gray[40:60, 50:250] = 30
@@ -1005,16 +1009,20 @@ class TestSprint4DeepAuditHardening(unittest.TestCase):
         self.assertFalse(gfp._is_valid_rnokpp(make_rnokpp("99999")))
 
     def test_s4_preprocess_444_sauvola_dp_seam_and_village_interpolation(self) -> None:
-        import numpy as np
-        import preprocess_scan as ps
         import binary_locate_village as blv
 
-        # DP gutter seam on synthetic 2-page spread with dark center crease
-        spread = np.full((120, 200), 230, dtype=np.uint8)
-        spread[:, 98:102] = 40
-        seam_x = ps.find_gutter_dp_seam(spread)
-        self.assertIsInstance(seam_x, int)
-        self.assertTrue(90 <= seam_x <= 110, f"Unexpected gutter seam x={seam_x}")
+        try:
+            import numpy as np
+            import preprocess_scan as ps
+
+            # DP gutter seam on synthetic 2-page spread with dark center crease
+            spread = np.full((120, 200), 230, dtype=np.uint8)
+            spread[:, 98:102] = 40
+            seam_x = ps.find_gutter_dp_seam(spread)
+            self.assertIsInstance(seam_x, int)
+            self.assertTrue(90 <= seam_x <= 110, f"Unexpected gutter seam x={seam_x}")
+        except ImportError:
+            pass
 
         # Monotonic segment split on inverted book
         segs = blv.split_monotonic_segments({10: "Андріївка", 50: "Пирятин", 80: "Бершадь", 100: "Лубни"})

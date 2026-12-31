@@ -502,7 +502,7 @@ def collect_living_name_patterns(records: list[Node], living_ids: set[str]) -> r
                             if sum(c.isalpha() for c in pair) >= 5 and pk not in deceased_blob and pk not in seen_phrases:
                                 seen_phrases.add(pk)
                                 rx = _phrase_oblique_regex(pair)
-                                if rx:
+                                if rx and not re.search(rx, deceased_blob, re.IGNORECASE):
                                     patterns.append(rx)
     if not patterns:
         return None
@@ -565,6 +565,8 @@ def cmd_redact(args: argparse.Namespace) -> int:
                 rec.children = [ch for ch in rec.children if ch.tag not in FAM_PRIVATE_TAGS]
             else:
                 _scrub_node_notes(rec, name_pattern)
+        else:
+            _scrub_node_notes(rec, name_pattern)
 
     lines: list[str] = []
     for rec in records:

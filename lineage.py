@@ -58,6 +58,7 @@ MANIFEST_EXCLUDE_DIRS = frozenset({
     "temp",
     "tmp",
     "backups",
+    "tools",
     "dist",
     "build",
 })
@@ -98,22 +99,25 @@ def _run_script(script_name: str, extra_args: list[str]) -> int:
 
 def _iter_release_files(root: Path) -> list[Path]:
     files: list[Path] = []
-    for path in sorted(root.rglob("*"), key=lambda p: p.as_posix().lower()):
-        if not path.is_file():
-            continue
-        rel = path.relative_to(root)
-        if any(part in MANIFEST_EXCLUDE_DIRS or part.endswith(".egg-info") for part in rel.parts[:-1]):
-            continue
-        rel_posix = rel.as_posix()
-        if rel_posix in MANIFEST_EXCLUDE_FILES or rel_posix.endswith(".local.json"):
-            continue
-        if (path.name == ".env" or path.name.startswith(".env.")) and path.name not in (".env.example", "omniroute.hardened.env.example"):
-            continue
-        if path.name.startswith(".") and path.name.endswith(".lock"):
-            continue
-        if rel_posix.endswith(MANIFEST_EXCLUDE_SUFFIXES):
-            continue
-        files.append(path)
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(
+            d for d in dirnames
+            if d not in MANIFEST_EXCLUDE_DIRS and not d.endswith(".egg-info")
+        )
+        cur = Path(dirpath)
+        for fname in filenames:
+            path = cur / fname
+            rel_posix = path.relative_to(root).as_posix()
+            if rel_posix in MANIFEST_EXCLUDE_FILES or rel_posix.endswith(".local.json"):
+                continue
+            if (fname == ".env" or fname.startswith(".env.")) and fname not in (".env.example", "omniroute.hardened.env.example"):
+                continue
+            if fname.startswith(".") and fname.endswith(".lock"):
+                continue
+            if rel_posix.endswith(MANIFEST_EXCLUDE_SUFFIXES):
+                continue
+            files.append(path)
+    files.sort(key=lambda p: p.relative_to(root).as_posix().lower())
     return files
 
 

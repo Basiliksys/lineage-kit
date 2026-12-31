@@ -146,19 +146,23 @@ def make_initials(given: str, surname: str, full: str) -> str:
     return ((g_tok[0].upper() if g_tok else "") + (s_tok[0].upper() if s_tok else "")) or "?"
 
 
-def extract_sources(node: Node, sources_by_xref: dict[str, dict[str, str]]) -> list[dict[str, str]]:
+def extract_sources(
+    node: Node,
+    sources_by_xref: dict[str, dict[str, str]],
+    scrub_pattern: re.Pattern[str] | None = None,
+) -> list[dict[str, str]]:
     out: list[dict[str, str]] = []
     for ch in node.children:
         if ch.tag != "SOUR":
             continue
         ref = ch.value.strip()
-        page = child_val(ch, "PAGE")
-        note = " ".join(resolve_text(n) for n in ch.children if n.tag == "NOTE")
+        page = _scrub(child_val(ch, "PAGE"), scrub_pattern)
+        note = _scrub(" ".join(resolve_text(n) for n in ch.children if n.tag == "NOTE"), scrub_pattern)
         if ref.startswith("@") and ref.endswith("@") and ref in sources_by_xref:
             meta = sources_by_xref[ref]
-            out.append({"id": ref, "title": meta["title"], "author": meta.get("author", ""), "page": page, "note": note})
+            out.append({"id": ref, "title": _scrub(meta["title"], scrub_pattern), "author": _scrub(meta.get("author", ""), scrub_pattern), "page": page, "note": note})
         else:
-            out.append({"id": "", "title": ref or child_val(ch, "TITL"), "author": "", "page": page, "note": note})
+            out.append({"id": "", "title": _scrub(ref or child_val(ch, "TITL"), scrub_pattern), "author": "", "page": page, "note": note})
     return out
 
 
@@ -278,6 +282,14 @@ def build_tree_data(
     redact_living = not include_living
     living_ids = {iid for iid, inode in indi_nodes.items() if is_living(inode, current_year, cutoff_years)}
     scrub_pattern = collect_living_name_patterns(records, living_ids) if redact_living else None
+    if scrub_pattern is not None:
+        for meta in sources_by_xref.values():
+            meta["title"] = _scrub(meta.get("title", ""), scrub_pattern)
+            meta["author"] = _scrub(meta.get("author", ""), scrub_pattern)
+        for meta in obje_by_xref.values():
+            meta["title"] = _scrub(meta.get("title", ""), scrub_pattern)
+        for nxref, ntxt in list(notes_by_xref.items()):
+            notes_by_xref[nxref] = _scrub(ntxt, scrub_pattern)
 
     families: list[dict[str, Any]] = []
     fam_by_id: dict[str, dict[str, Any]] = {}
@@ -296,7 +308,7 @@ def build_tree_data(
                         "date_raw": date_raw, "date": format_date_ua(date_raw),
                         "year": extract_year(date_raw), "place": child_val(ch, "PLAC"),
                         "notes": [_scrub(resolve_note(n, notes_by_xref), scrub_pattern) for n in ch.children if n.tag == "NOTE"],
-                        "sources": extract_sources(ch, sources_by_xref),
+                        "sources": extract_sources(ch, sources_by_xref, scrub_pattern),
                     })
         fam_obj = {
             "id": fid,
@@ -395,7 +407,7 @@ def build_tree_data(
                 "date_raw": date_raw, "date": format_date_ua(date_raw), "year": yr,
                 "place": place, "addr": child_val(ch, "ADDR"), "cause": child_val(ch, "CAUS"),
                 "notes": [n for n in (_scrub(resolve_note(n, notes_by_xref), scrub_pattern) for n in ch.children if n.tag == "NOTE") if n],
-                "sources": extract_sources(ch, sources_by_xref),
+                "sources": extract_sources(ch, sources_by_xref, scrub_pattern),
             })
         for fid in fams:
             fam = fam_by_id[fid]
@@ -404,7 +416,7 @@ def build_tree_data(
                 events.append({**fev, "family_id": fid, "spouse_id": other_id or ""})
 
         notes = [n for n in (_scrub(resolve_note(n, notes_by_xref), scrub_pattern) for n in inode.children if n.tag == "NOTE") if n]
-        sources = extract_sources(inode, sources_by_xref)
+        sources = extract_sources(inode, sources_by_xref, scrub_pattern)
         media: list[dict[str, str]] = []
         for mnode in inode.children:
             if mnode.tag != "OBJE":

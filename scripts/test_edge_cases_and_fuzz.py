@@ -183,16 +183,19 @@ class TestJsonlFts5AndSlavicEdgeCases(unittest.TestCase):
     def test_fts5_adversarial_queries_zero_crashes(self):
         with tempfile.TemporaryDirectory() as td:
             db = Path(td) / "fts_fuzz.db"
-            fts.build_index(ROOT, db)
-            adversarial = [
-                "", "   ", "NOT", "AND OR", "Smith AND", "NEAR(a b, -1)",
-                '""', '"unclosed', "^", "*", "*abc", "col:val",
-                "{col1 col2}:val", "-term", "()", "Ivan\x00Petrov",
-                "a" * 10240, "\u0456\u0308", "Władysław", "Łukasz Żółć",
-            ]
-            for q in adversarial:
-                res = fts.search_index(db, q, limit=3)
-                self.assertIsInstance(res, list)
+            try:
+                fts.build_index(ROOT, db)
+                adversarial = [
+                    "", "   ", "NOT", "AND OR", "Smith AND", "NEAR(a b, -1)",
+                    '""', '"unclosed', "^", "*", "*abc", "col:val",
+                    "{col1 col2}:val", "-term", "()", "Ivan\x00Petrov",
+                    "a" * 10240, "\u0456\u0308", "Władysław", "Łukasz Żółć",
+                ]
+                for q in adversarial:
+                    res = fts.search_index(db, q, limit=3)
+                    self.assertIsInstance(res, list)
+            finally:
+                fts.close_cached_connections()
 
     def test_slavic_orthography_polish_nfd_and_empty_guards(self):
         self.assertEqual(fts.normalize_slavic("Władysław"), fts.normalize_slavic("Wladyslaw"))

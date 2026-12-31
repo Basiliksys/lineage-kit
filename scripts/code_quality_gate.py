@@ -30,6 +30,9 @@ SKIP_DIR_NAMES: frozenset[str] = frozenset({
     "tmp",
     "exports",
     "sample_data",
+    "tools",
+    "backups",
+    "inbox",
 })
 
 SKILL_ROOT_NAMES: tuple[str, ...] = (".agents/skills", ".opencode/skills")

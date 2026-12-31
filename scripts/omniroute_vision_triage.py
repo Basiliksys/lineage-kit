@@ -10,20 +10,27 @@ from __future__ import annotations
 import argparse
 import base64
 import concurrent.futures
+import contextlib
+import hashlib
 import json
 import os
 import pathlib
 import re
+import sqlite3
 import sys
 import threading
 import time
 import urllib.error
 import urllib.request
 
-DEFAULT_ENV_PATH = pathlib.Path(os.environ.get("OMNIROUTE_ENV_FILE", "").strip() or (pathlib.Path.home() / ".omniroute" / ".env"))
+REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+DEFAULT_ENV_PATH = pathlib.Path("~/.omniroute/.env")
+DEFAULT_CACHE_DB = REPO_ROOT / "data" / "cache" / "vision_triage_cache.sqlite"
 DEFAULT_ENDPOINT = "http://127.0.0.1:20128/v1/chat/completions"
 DEFAULT_OLLAMA_ENDPOINT = "http://127.0.0.1:11434/v1/chat/completions"
 PREFERRED_VISION_MODEL = "gemini/gemini-3.5-flash-lite"
+EXIT_BUSY_HANDOFF = 3
+BUSY_HTTP_CODES = frozenset({429, 502, 503, 504})
 
 
 def configure_utf8() -> None:
@@ -37,8 +44,10 @@ def load_api_key() -> str:
     key = os.environ.get("OMNIROUTE_API_KEY", "").strip()
     if key:
         return key
-    if DEFAULT_ENV_PATH.exists():
-        for raw_line in DEFAULT_ENV_PATH.read_text(encoding="utf-8", errors="replace").splitlines():
+    env_override = os.environ.get("OMNIROUTE_ENV_FILE", "").strip()
+    env_path = pathlib.Path(env_override).expanduser() if env_override else DEFAULT_ENV_PATH.expanduser()
+    if env_path.exists():
+        for raw_line in env_path.read_text(encoding="utf-8", errors="replace").splitlines():
             line = raw_line.strip()
             if not line or line.startswith("#") or "=" not in line:
                 continue
@@ -141,16 +150,80 @@ class _StartIntervalLimiter:
             self._next_allowed = now + self._min_interval_s
 
 
-def _prepare_vision_jpeg_bytes(image_path: pathlib.Path, autocontrast: bool = True) -> bytes:
-    """Optionally apply fast grayscale autocontrast to faded scans (falls back to raw bytes)."""
+def _cache_key(
+    image_path: pathlib.Path,
+    mode: str,
+    surnames: str,
+    given_names: str,
+    model_hint: str,
+    crop_top_ratio: float,
+    max_side: int = 0,
+) -> str:
+    img_sha = hashlib.sha256(image_path.read_bytes()).hexdigest()
+    material = f"{img_sha}|{mode}|{surnames.strip()}|{given_names.strip()}|{model_hint.strip()}|{crop_top_ratio:.3f}|{int(max_side)}"
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
+def _cache_get(cache_db: pathlib.Path | None, key: str) -> dict | None:
+    if cache_db is None or not cache_db.is_file():
+        return None
+    try:
+        with contextlib.closing(sqlite3.connect(str(cache_db), timeout=5.0)) as conn:
+            row = conn.execute("SELECT payload_json FROM vision_cache WHERE cache_key = ?", (key,)).fetchone()
+            if not row:
+                return None
+            data = json.loads(row[0])
+            return data if isinstance(data, dict) else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _cache_put(cache_db: pathlib.Path | None, key: str, payload: dict) -> None:
+    if cache_db is None:
+        return
+    if payload.get("error") or payload.get("untrusted_fallback"):
+        return
+    try:
+        cache_db.parent.mkdir(parents=True, exist_ok=True)
+        with contextlib.closing(sqlite3.connect(str(cache_db), timeout=5.0)) as conn:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS vision_cache ("
+                "cache_key TEXT PRIMARY KEY, "
+                "payload_json TEXT NOT NULL, "
+                "created_ts REAL NOT NULL)"
+            )
+            conn.execute(
+                "INSERT OR REPLACE INTO vision_cache (cache_key, payload_json, created_ts) VALUES (?, ?, ?)",
+                (key, json.dumps(payload, ensure_ascii=False), time.time()),
+            )
+            conn.commit()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _prepare_vision_jpeg_bytes(
+    image_path: pathlib.Path,
+    autocontrast: bool = True,
+    crop_top_ratio: float = 1.0,
+    max_side: int = 0,
+) -> bytes:
+    """Optionally crop top header band, resize to max_side, and apply fast grayscale autocontrast."""
     raw = image_path.read_bytes()
-    if not autocontrast:
+    if not autocontrast and not (0.05 <= crop_top_ratio < 1.0) and max_side <= 0:
         return raw
     try:
         import io
         from PIL import Image, ImageOps  # type: ignore[import-not-found]
         with Image.open(io.BytesIO(raw)) as im:
-            gray = ImageOps.autocontrast(im.convert("L"), cutoff=1)
+            if 0.05 <= crop_top_ratio < 1.0:
+                crop_h = max(1, int(im.height * crop_top_ratio))
+                im = im.crop((0, 0, im.width, crop_h))
+            if max_side > 0 and max(im.width, im.height) > max_side:
+                resample = getattr(getattr(Image, "Resampling", Image), "LANCZOS", 1)
+                im.thumbnail((max_side, max_side), resample)
+            gray = im.convert("L")
+            if autocontrast:
+                gray = ImageOps.autocontrast(gray, cutoff=1)
             buf = io.BytesIO()
             gray.save(buf, format="JPEG", quality=85, optimize=True)
             candidate = buf.getvalue()
@@ -169,8 +242,10 @@ def call_vision(
     timeout: int,
     given_names: str = "",
     mode: str = "triage",
+    crop_top_ratio: float = 1.0,
+    max_side: int = 0,
 ) -> dict:
-    raw_img_bytes = _prepare_vision_jpeg_bytes(image_path)
+    raw_img_bytes = _prepare_vision_jpeg_bytes(image_path, crop_top_ratio=crop_top_ratio, max_side=max_side)
     b64 = base64.b64encode(raw_img_bytes).decode("ascii")
     prompt = build_headers_prompt(page_num) if mode == "headers" else build_prompt(page_num, surnames, given_names)
     max_tokens = 300 if mode == "headers" else 500
@@ -257,6 +332,8 @@ def _run_ollama_fallback(
     given_names: str,
     mode: str,
     ollama_lock: threading.Lock,
+    crop_top_ratio: float = 1.0,
+    max_side: int = 0,
 ) -> dict:
     with ollama_lock:
         res = call_vision(
@@ -269,6 +346,8 @@ def _run_ollama_fallback(
             max(timeout, 120),
             given_names,
             mode=mode,
+            crop_top_ratio=crop_top_ratio,
+            max_side=max_side,
         )
     res["fallback_used"] = True
     return res
@@ -288,6 +367,8 @@ def call_vision_guarded(
     ollama_endpoint: str = DEFAULT_OLLAMA_ENDPOINT,
     fallback_active: threading.Event | None = None,
     ollama_lock: threading.Lock | None = None,
+    crop_top_ratio: float = 1.0,
+    max_side: int = 0,
 ) -> dict:
     lock = ollama_lock or threading.Lock()
     if is_ollama_endpoint(endpoint):
@@ -302,15 +383,17 @@ def call_vision_guarded(
                 max(timeout, 120),
                 given_names,
                 mode=mode,
+                crop_top_ratio=crop_top_ratio,
+                max_side=max_side,
             )
 
     if fallback_ollama and fallback_active is not None and fallback_active.is_set():
         return _run_ollama_fallback(
-            ollama_endpoint, fallback_ollama, image_path, page_num, surnames, timeout, given_names, mode, lock
+            ollama_endpoint, fallback_ollama, image_path, page_num, surnames, timeout, given_names, mode, lock, crop_top_ratio=crop_top_ratio, max_side=max_side
         )
 
     try:
-        res = call_vision(endpoint, api_key, model, image_path, page_num, surnames, timeout, given_names, mode=mode)
+        res = call_vision(endpoint, api_key, model, image_path, page_num, surnames, timeout, given_names, mode=mode, crop_top_ratio=crop_top_ratio, max_side=max_side)
     except urllib.error.HTTPError as exc:
         if exc.code == 429 and fallback_ollama:
             if fallback_active is not None and not fallback_active.is_set():
@@ -320,7 +403,7 @@ def call_vision_guarded(
                     flush=True,
                 )
             return _run_ollama_fallback(
-                ollama_endpoint, fallback_ollama, image_path, page_num, surnames, timeout, given_names, mode, lock
+                ollama_endpoint, fallback_ollama, image_path, page_num, surnames, timeout, given_names, mode, lock, crop_top_ratio=crop_top_ratio, max_side=max_side
             )
         raise
 
@@ -334,7 +417,7 @@ def call_vision_guarded(
                     flush=True,
                 )
             return _run_ollama_fallback(
-                ollama_endpoint, fallback_ollama, image_path, page_num, surnames, timeout, given_names, mode, lock
+                ollama_endpoint, fallback_ollama, image_path, page_num, surnames, timeout, given_names, mode, lock, crop_top_ratio=crop_top_ratio, max_side=max_side
             )
         print(
             f"[WARN] {image_path.name}: untrusted fallback {used}; retrying on {PREFERRED_VISION_MODEL}",
@@ -352,6 +435,8 @@ def call_vision_guarded(
                 timeout,
                 given_names,
                 mode=mode,
+                crop_top_ratio=crop_top_ratio,
+                max_side=max_side,
             )
             if not is_untrusted_model(str(retry_res.get("model_used", ""))):
                 return retry_res
@@ -367,6 +452,9 @@ def _build_payload(
     pages_map: dict[int, dict],
     aborted_at: int | None = None,
     mode: str = "triage",
+    handoff_to_antigravity: bool = False,
+    handoff_reason: str = "",
+    remaining_pages: list[str] | None = None,
 ) -> dict:
     pages_out = [pages_map[k] for k in sorted(pages_map)]
     hit_pages: list[int] = []
@@ -387,6 +475,10 @@ def _build_payload(
     }
     if aborted_at is not None:
         payload["aborted_at"] = aborted_at
+    if handoff_to_antigravity:
+        payload["handoff_to_antigravity"] = True
+        payload["handoff_reason"] = handoff_reason
+        payload["remaining_pages"] = list(remaining_pages or [])
     return payload
 
 
@@ -476,6 +568,36 @@ def main() -> int:
     parser.add_argument("--delay", type=float, default=0.4, help="Delay between requests (s)")
     parser.add_argument("--timeout", type=int, default=60, help="HTTP timeout (s)")
     parser.add_argument("--workers", type=int, default=2, help="Concurrent triage workers (default: 2)")
+    parser.add_argument(
+        "--header-crop-ratio",
+        type=float,
+        default=0.30,
+        help="Top fraction of page to crop in --mode headers (default: 0.30; set 1.0 to disable)",
+    )
+    parser.add_argument(
+        "--cache-db",
+        default="",
+        help="Optional SQLite SHA-256 cache path (defaults to data/cache/vision_triage_cache.sqlite if data/cache exists)",
+    )
+    parser.add_argument("--no-cache", action="store_true", help="Disable SQLite SHA-256 vision triage cache")
+    parser.add_argument(
+        "--busy-timeout",
+        type=float,
+        default=45.0,
+        help="Seconds per non-cached page considered busy/slow for Antigravity handoff (default: 45; 0 disables)",
+    )
+    parser.add_argument(
+        "--busy-max-slow",
+        type=int,
+        default=2,
+        help="Consecutive slow pages before handing remaining pages to Antigravity direct triage (default: 2)",
+    )
+    parser.add_argument(
+        "--max-side",
+        type=int,
+        default=0,
+        help="Max image side in px before sending to VLM (0 = auto: 1280 triage / 1400 headers; -1 disables)",
+    )
     args = parser.parse_args()
 
     if not args.all and not args.pages.strip() and (args.first is None or args.last is None):
@@ -534,10 +656,44 @@ def main() -> int:
     lock = threading.Lock()
     ollama_lock = threading.Lock()
     fallback_active = threading.Event()
+    handoff_event = threading.Event()
+    handoff_reason = ""
+    consecutive_slow = 0
+    busy_max_slow = max(1, int(args.busy_max_slow))
     workers = 1 if is_ollama_endpoint(args.endpoint) else max(1, min(int(args.workers), 4))
+    crop_top_ratio = float(args.header_crop_ratio) if args.mode == "headers" else 1.0
+    if args.max_side == 0:
+        max_side = 1400 if args.mode == "headers" else 1280
+    elif args.max_side < 0:
+        max_side = 0
+    else:
+        max_side = int(args.max_side)
+    cache_db: pathlib.Path | None = None
+    if not args.no_cache:
+        if args.cache_db.strip():
+            cache_db = pathlib.Path(args.cache_db.strip())
+        elif DEFAULT_CACHE_DB.parent.is_dir():
+            cache_db = DEFAULT_CACHE_DB
 
-    def process_one(item: tuple[int, pathlib.Path]) -> dict:
+    def _trigger_handoff(reason: str) -> None:
+        nonlocal handoff_reason
+        if not handoff_event.is_set():
+            handoff_reason = reason
+            handoff_event.set()
+
+    def process_one(item: tuple[int, pathlib.Path]) -> dict | None:
+        nonlocal consecutive_slow
+        if handoff_event.is_set():
+            return None
         p, img = item
+        ckey = _cache_key(img, args.mode, args.surnames, args.given_names, args.model, crop_top_ratio, max_side=max_side)
+        if cache_db is not None:
+            cached = _cache_get(cache_db, ckey)
+            if cached is not None:
+                cached["page"] = p
+                cached["cache_hit"] = True
+                return cached
+        t0 = time.monotonic()
         res = call_vision_guarded(
             args.endpoint,
             api_key,
@@ -552,8 +708,28 @@ def main() -> int:
             ollama_endpoint=args.ollama_endpoint,
             fallback_active=fallback_active,
             ollama_lock=ollama_lock,
+            crop_top_ratio=crop_top_ratio,
+            max_side=max_side,
         )
-        if args.delay > 0 and not res.get("fallback_used") and not is_ollama_endpoint(args.endpoint):
+        elapsed_s = time.monotonic() - t0
+        if res.get("untrusted_fallback") and not args.fallback_ollama.strip():
+            with lock:
+                _trigger_handoff(
+                    f"untrusted fallback {res.get('model_used', 'unknown')} (local Ollama disabled)"
+                )
+        if args.busy_timeout > 0 and not res.get("cache_hit"):
+            with lock:
+                if elapsed_s >= args.busy_timeout:
+                    consecutive_slow += 1
+                    if consecutive_slow >= busy_max_slow:
+                        _trigger_handoff(
+                            f"slow responses ({elapsed_s:.1f}s >= {args.busy_timeout:.0f}s x{consecutive_slow})"
+                        )
+                else:
+                    consecutive_slow = 0
+        if cache_db is not None:
+            _cache_put(cache_db, ckey, res)
+        if args.delay > 0 and not res.get("fallback_used") and not is_ollama_endpoint(args.endpoint) and not handoff_event.is_set():
             time.sleep(args.delay)
         return res
 
@@ -570,12 +746,19 @@ def main() -> int:
     aborted_at: int | None = None
     if workers == 1 or len(todo) <= 1:
         for item in todo:
+            if handoff_event.is_set():
+                break
             p, img = item
             try:
                 res = process_one(item)
+                if res is None:
+                    break
                 pages_map[p] = res
                 print(_status_line(img.name, res), flush=True)
             except urllib.error.HTTPError as exc:
+                if exc.code in BUSY_HTTP_CODES:
+                    _trigger_handoff(f"HTTP {exc.code} busy/unavailable")
+                    break
                 err_body = ""
                 try:
                     err_body = exc.read().decode("utf-8", errors="replace")[:200]
@@ -583,6 +766,9 @@ def main() -> int:
                     pass
                 print(f"[FATAL HTTP {exc.code}] {img.name}: {err_body}", file=sys.stderr, flush=True)
                 aborted_at = p
+                break
+            except (TimeoutError, urllib.error.URLError) as exc:
+                _trigger_handoff(f"timeout/unreachable ({exc})")
                 break
             except Exception as exc:  # noqa: BLE001
                 print(f"[FATAL] {img.name}: {exc}", file=sys.stderr, flush=True)
@@ -597,6 +783,10 @@ def main() -> int:
                 try:
                     res = fut.result()
                 except urllib.error.HTTPError as exc:
+                    if exc.code in BUSY_HTTP_CODES:
+                        with lock:
+                            _trigger_handoff(f"HTTP {exc.code} busy/unavailable")
+                        continue
                     err_body = ""
                     try:
                         err_body = exc.read().decode("utf-8", errors="replace")[:200]
@@ -605,14 +795,44 @@ def main() -> int:
                     print(f"[FATAL HTTP {exc.code}] {img.name}: {err_body}", file=sys.stderr, flush=True)
                     aborted_at = p
                     continue
+                except (TimeoutError, urllib.error.URLError) as exc:
+                    with lock:
+                        _trigger_handoff(f"timeout/unreachable ({exc})")
+                    continue
                 except Exception as exc:  # noqa: BLE001
                     print(f"[FATAL] {img.name}: {exc}", file=sys.stderr, flush=True)
                     aborted_at = p
+                    continue
+                if res is None:
                     continue
                 with lock:
                     pages_map[p] = res
                     print(_status_line(img.name, res), flush=True)
                     _save_payload(out_path, _build_payload(args.surnames, args.given_names, pages_map, mode=args.mode))
+
+    if handoff_event.is_set():
+        remaining_pages = [
+            str(img)
+            for p, img in discovered
+            if p not in pages_map or pages_map[p].get("untrusted_fallback")
+        ]
+        payload = _build_payload(
+            args.surnames,
+            args.given_names,
+            pages_map,
+            aborted_at=aborted_at,
+            mode=args.mode,
+            handoff_to_antigravity=True,
+            handoff_reason=handoff_reason,
+            remaining_pages=remaining_pages,
+        )
+        _save_payload(out_path, payload)
+        print(
+            f"[HANDOFF] OmniRoute busy/stalled ({handoff_reason}) -> Antigravity direct triage "
+            f"for {len(remaining_pages)} remaining page(s); state saved to {out_path}",
+            flush=True,
+        )
+        return EXIT_BUSY_HANDOFF
 
     payload = _build_payload(args.surnames, args.given_names, pages_map, aborted_at=aborted_at, mode=args.mode)
     _save_payload(out_path, payload)

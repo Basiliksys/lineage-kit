@@ -20,7 +20,7 @@ import urllib.request
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 RESEARCH_ENGINE = REPO_ROOT / "scripts" / "research_engine.py"
-DEFAULT_ENV_PATH = pathlib.Path(os.environ.get("OMNIROUTE_ENV_FILE", "").strip() or (pathlib.Path.home() / ".omniroute" / ".env"))
+DEFAULT_ENV_PATH = pathlib.Path("~/.omniroute/.env")
 DEFAULT_ENDPOINT = "http://127.0.0.1:20128/v1/chat/completions"
 
 
@@ -35,8 +35,10 @@ def load_api_key() -> str:
     key = os.environ.get("OMNIROUTE_API_KEY", "").strip()
     if key:
         return key
-    if DEFAULT_ENV_PATH.exists():
-        for raw_line in DEFAULT_ENV_PATH.read_text(encoding="utf-8", errors="replace").splitlines():
+    env_override = os.environ.get("OMNIROUTE_ENV_FILE", "").strip()
+    env_path = pathlib.Path(env_override).expanduser() if env_override else DEFAULT_ENV_PATH.expanduser()
+    if env_path.exists():
+        for raw_line in env_path.read_text(encoding="utf-8", errors="replace").splitlines():
             line = raw_line.strip()
             if not line or line.startswith("#") or "=" not in line:
                 continue

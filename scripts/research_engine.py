@@ -1800,6 +1800,75 @@ def _cmd_log_scope_locked(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_archive_scopes(args: argparse.Namespace) -> int:
+    queue = load_queue(args.queue)
+    scopes = list(queue.get("checked_scopes") or [])
+    closed = [s for s in scopes if s.get("status") in ("Positive", "Negative")]
+    active = [s for s in scopes if s.get("status") not in ("Positive", "Negative")]
+    keep_n = max(0, int(args.keep_recent))
+    if keep_n > 0:
+        to_archive = closed[:-keep_n] if len(closed) > keep_n else []
+        kept_closed = closed[-keep_n:]
+    else:
+        to_archive = closed
+        kept_closed = []
+
+    if not to_archive:
+        print(f"ARCHIVE SCOPES: nothing to archive (closed={len(closed)}, keep_recent={keep_n}, active={len(active)})")
+        return 0
+
+    if args.dry_run:
+        print(f"DRY RUN: would archive {len(to_archive)} scope(s) -> {args.archive_path}; keep {len(kept_closed)} closed + {len(active)} active")
+        return 0
+
+    archive_path: Path = args.archive_path
+    existing_keys: set[tuple[str, str, str, str, str, str]] = set()
+    existing_lines: list[str] = []
+    if archive_path.is_file():
+        for ln in archive_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            ln = ln.strip()
+            if not ln:
+                continue
+            existing_lines.append(ln)
+            try:
+                obj = json.loads(ln)
+                existing_keys.add((
+                    str(obj.get("date", "")),
+                    str(obj.get("lead_id", "")),
+                    str(obj.get("repo", "")),
+                    str(obj.get("collection", "")),
+                    str(obj.get("years", "")),
+                    str(obj.get("query", "")),
+                ))
+            except Exception:  # noqa: BLE001
+                pass
+
+    added = 0
+    for s in to_archive:
+        key = (
+            str(s.get("date", "")),
+            str(s.get("lead_id", "")),
+            str(s.get("repo", "")),
+            str(s.get("collection", "")),
+            str(s.get("years", "")),
+            str(s.get("query", "")),
+        )
+        if key not in existing_keys:
+            existing_keys.add(key)
+            existing_lines.append(json.dumps(s, ensure_ascii=False))
+            added += 1
+
+    archive_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_arch = archive_path.parent / f".{archive_path.name}.tmp"
+    tmp_arch.write_text("\n".join(existing_lines) + "\n", encoding="utf-8")
+    os.replace(tmp_arch, archive_path)
+
+    queue["checked_scopes"] = active + kept_closed
+    save_queue(args.queue, queue)
+    print(f"ARCHIVED SCOPES: moved {len(to_archive)} ({added} new) -> {archive_path}; remaining={len(queue['checked_scopes'])} ({len(active)} active + {len(kept_closed)} recent closed)")
+    return 0
+
+
 def cmd_sync_log(args: argparse.Namespace) -> int:
     queue = load_queue(args.queue)
     cands_data = load_candidates(args.candidates)
@@ -1998,6 +2067,13 @@ def build_parser() -> argparse.ArgumentParser:
     psl.add_argument("--candidates", type=Path, default=DEFAULT_CANDIDATES)
     psl.add_argument("--log-md", type=Path, default=DEFAULT_LOG_MD)
     psl.set_defaults(func=cmd_sync_log)
+
+    pas = sub.add_parser("archive-scopes", help="Archive closed Positive/Negative scopes to JSONL to keep frontier_queue compact")
+    pas.add_argument("--keep-recent", type=int, default=20, help="Keep N most recent closed scopes in frontier_queue.json")
+    pas.add_argument("--archive-path", type=Path, default=REPO_ROOT / "data" / "checked_scopes_archive.jsonl")
+    pas.add_argument("--queue", type=Path, default=DEFAULT_QUEUE)
+    pas.add_argument("--dry-run", action="store_true")
+    pas.set_defaults(func=cmd_archive_scopes)
 
     return p
 

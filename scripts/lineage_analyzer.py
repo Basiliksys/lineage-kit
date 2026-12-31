@@ -15,6 +15,7 @@ import json
 import math
 import os
 import re
+import sys
 import tempfile
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
@@ -1005,7 +1006,22 @@ def _atomic_write_text(path: Path, content: str, encoding: str = "utf-8") -> Non
         raise
 
 
-def redact_report_living_pii(report: dict[str, Any], persons: dict[str, Person]) -> dict[str, Any]:
+def _scrub_obj_strings(obj: Any, pat: re.Pattern[str]) -> Any:
+    if isinstance(obj, str):
+        return pat.sub("[REDACTED]", obj)
+    if isinstance(obj, list):
+        return [_scrub_obj_strings(x, pat) for x in obj]
+    if isinstance(obj, dict):
+        return {k: _scrub_obj_strings(v, pat) for k, v in obj.items()}
+    return obj
+
+
+def redact_report_living_pii(
+    report: dict[str, Any],
+    persons: dict[str, Person],
+    ged_path: Path | None = None,
+) -> dict[str, Any]:
+    living_ids = {xref for xref, p in persons.items() if p.is_living}
     living_names = [
         p.name.strip()
         for p in persons.values()
@@ -1033,11 +1049,37 @@ def redact_report_living_pii(report: dict[str, Any], persons: dict[str, Person])
         bw for bw in report.get("top_brick_walls", [])
         if not persons.get(bw.get("xref", ""), Person(xref="")).is_living
     ]
+
+    pats: list[re.Pattern[str]] = []
     if living_names:
-        pat = re.compile("|".join(re.escape(n) for n in sorted(living_names, key=len, reverse=True)), re.I)
-        for f in report.get("findings", []):
-            if isinstance(f.get("message"), str):
-                f["message"] = pat.sub("[REDACTED]", f["message"])
+        pats.append(
+            re.compile("|".join(re.escape(n) for n in sorted(living_names, key=len, reverse=True)), re.I)
+        )
+    if ged_path is not None and ged_path.is_file():
+        try:
+            script_dir = str(Path(__file__).resolve().parent)
+            if script_dir not in sys.path:
+                sys.path.insert(0, script_dir)
+            import gedcom_tools as gt  # type: ignore[import-not-found]
+            from datetime import date as _date
+
+            recs, _ = gt.parse_gedcom(ged_path)
+            cur_yr = _date.today().year
+            gt_living = {
+                r.xref
+                for r in recs
+                if r.tag == "INDI" and r.xref and gt.is_living(r, cur_yr, 105)
+            } | living_ids
+            oblique_pat = gt.collect_living_name_patterns(recs, gt_living)
+            if oblique_pat is not None:
+                pats.append(oblique_pat)
+        except Exception:  # noqa: BLE001
+            pass
+
+    for pat in pats:
+        report["findings"] = _scrub_obj_strings(report.get("findings", []), pat)
+        report["top_brick_walls"] = _scrub_obj_strings(report.get("top_brick_walls", []), pat)
+        report["completeness_by_person"] = _scrub_obj_strings(report.get("completeness_by_person", {}), pat)
     return report
 
 
@@ -1075,7 +1117,7 @@ def analyze_gedcom(ged_path: Path, redact_living: bool = True) -> dict[str, Any]
         "completeness_by_person": scores,
     }
     if redact_living:
-        rep = redact_report_living_pii(rep, persons)
+        rep = redact_report_living_pii(rep, persons, ged_path=ged_path)
     return rep
 
 

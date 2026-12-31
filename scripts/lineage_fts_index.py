@@ -430,6 +430,16 @@ def connect_readonly(db_path: Path, timeout: float = 5.0) -> sqlite3.Connection:
     return con
 
 
+def close_cached_connections() -> None:
+    """Close all cached read-only SQLite connections and clear the cache."""
+    for _, con in list(_RO_CONN_CACHE.values()):
+        try:
+            con.close()
+        except sqlite3.Error:
+            pass
+    _RO_CONN_CACHE.clear()
+
+
 def _get_cached_readonly(db_path: Path) -> sqlite3.Connection:
     """Reuse warm read-only connection, auto-invalidating on (mtime_ns, size) change."""
     resolved = db_path.resolve()
@@ -463,7 +473,8 @@ def search_index(
         return []
     fts_expr = " AND ".join(f'norm_text:"{t}"*' for t in tokens)
 
-    con = _get_cached_readonly(db_path)
+    is_tmp_db = db_path.resolve().is_relative_to(Path(tempfile.gettempdir()).resolve())
+    con = connect_readonly(db_path) if is_tmp_db else _get_cached_readonly(db_path)
     try:
         sql = (
             "SELECT doc_type, doc_id, title, snippet(docs_fts, 3, '[', ']', '...', 28), meta_json, "
@@ -549,7 +560,13 @@ def search_index(
                 ]
         return hits
     finally:
-        pass  # Cached read-only connection stays warm until DB (mtime_ns, size) changes
+        if is_tmp_db:
+            try:
+                con.close()
+            except sqlite3.Error:
+                pass
+        else:
+            pass  # Cached read-only connection stays warm until DB (mtime_ns, size) changes
 
 
 def build_parser() -> argparse.ArgumentParser:

@@ -7,7 +7,7 @@
         "type": "local",
         "cwd": ".",
         "command": [
-          "./.venv/Scripts/python.exe",
+          "python",
           "scripts/lineage_mcp.py"
         ],
         "disabled": false

@@ -39,16 +39,16 @@
 
   <!-- Feature pills -->
   <g transform="translate(320, 206)" font-family="'Segoe UI', -apple-system, sans-serif" font-size="14" font-weight="600">
-    <rect x="0" y="0" width="142" height="34" rx="4" fill="#193628" stroke="#2E5C45"/>
-    <text x="71" y="22" text-anchor="middle" fill="#8ED0A9">GEDCOM 5.5.1</text>
+    <rect x="0" y="0" width="168" height="34" rx="4" fill="#193628" stroke="#2E5C45"/>
+    <text x="84" y="22" text-anchor="middle" fill="#8ED0A9">GEDCOM 5.5.1 / 7.0</text>
 
-    <rect x="156" y="0" width="166" height="34" rx="4" fill="#332814" stroke="#5C4923"/>
-    <text x="239" y="22" text-anchor="middle" fill="#E2BD71">Lossless Staging</text>
+    <rect x="182" y="0" width="162" height="34" rx="4" fill="#332814" stroke="#5C4923"/>
+    <text x="263" y="22" text-anchor="middle" fill="#E2BD71">Lossless Staging</text>
 
-    <rect x="336" y="0" width="176" height="34" rx="4" fill="#162B33" stroke="#2D5363"/>
-    <text x="424" y="22" text-anchor="middle" fill="#8AC2D6">Offline HTML Tree</text>
+    <rect x="358" y="0" width="170" height="34" rx="4" fill="#162B33" stroke="#2D5363"/>
+    <text x="443" y="22" text-anchor="middle" fill="#8AC2D6">Offline HTML Tree</text>
 
-    <rect x="526" y="0" width="168" height="34" rx="4" fill="#1D2B24" stroke="#D4B26A" stroke-opacity="0.45"/>
-    <text x="610" y="22" text-anchor="middle" fill="#F2E9D6">Local MCP &amp; Scans</text>
+    <rect x="542" y="0" width="168" height="34" rx="4" fill="#1D2B24" stroke="#D4B26A" stroke-opacity="0.45"/>
+    <text x="626" y="22" text-anchor="middle" fill="#F2E9D6">Local MCP &amp; Scans</text>
   </g>
 </svg>

@@ -23,8 +23,14 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-import cv2
-import numpy as np
+try:
+    import cv2  # type: ignore[import-not-found]
+except ImportError:
+    cv2 = None  # type: ignore[assignment]
+try:
+    import numpy as np  # type: ignore[import-not-found]
+except ImportError:
+    np = None  # type: ignore[assignment]
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"}
 
@@ -41,6 +47,8 @@ def imread_unicode(path: Path) -> np.ndarray:
                 peak = float(arr16.max()) if arr16.size else 1.0
                 scale = 65535.0 if peak > 255.0 else max(1.0, peak)
                 arr8 = np.clip((arr16 / scale) * 255.0, 0, 255).astype(np.uint8)
+                if cv2 is None:
+                    return np.stack([arr8, arr8, arr8], axis=-1)
                 return cv2.cvtColor(arr8, cv2.COLOR_GRAY2BGR)
             if im.mode == "RGBA":
                 bg = Image.new("RGB", im.size, (255, 255, 255))
@@ -48,8 +56,13 @@ def imread_unicode(path: Path) -> np.ndarray:
                 im = bg
             elif im.mode != "RGB":
                 im = im.convert("RGB")
-            return cv2.cvtColor(np.array(im, dtype=np.uint8), cv2.COLOR_RGB2BGR)
+            rgb = np.array(im, dtype=np.uint8)
+            if cv2 is None:
+                return rgb[:, :, ::-1].copy()
+            return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
     except Exception:
+        if cv2 is None:
+            raise RuntimeError(f"OpenCV (cv2) is required to decode image: {path}")
         data = np.fromfile(str(path), dtype=np.uint8)
         img = cv2.imdecode(data, cv2.IMREAD_COLOR)
         if img is None:
@@ -61,15 +74,30 @@ def imwrite_unicode_atomic(path: Path, img: np.ndarray, jpeg_quality: int = 90, 
     """Windows-safe atomic image writer supporting Cyrillic paths and 4:4:4 JPEG for iron-gall ink."""
     path.parent.mkdir(parents=True, exist_ok=True)
     ext = path.suffix.lower() or ".jpg"
-    params: list[int] = []
-    if ext in (".jpg", ".jpeg"):
-        params = [int(cv2.IMWRITE_JPEG_QUALITY), int(jpeg_quality)]
-        if chroma_444 and hasattr(cv2, "IMWRITE_JPEG_SAMPLING_FACTOR") and hasattr(cv2, "IMWRITE_JPEG_SAMPLING_FACTOR_444"):
-            params.extend([int(cv2.IMWRITE_JPEG_SAMPLING_FACTOR), int(cv2.IMWRITE_JPEG_SAMPLING_FACTOR_444)])
-    ok, buf = cv2.imencode(ext, img, params)
-    if not ok:
-        raise RuntimeError(f"Failed to encode image: {path}")
-    raw = buf.tobytes()
+    if cv2 is None:
+        from PIL import Image
+        import io
+        arr = img[:, :, ::-1] if img.ndim == 3 else img
+        pil_im = Image.fromarray(arr)
+        buf_io = io.BytesIO()
+        save_kwargs: dict[str, Any] = {}
+        fmt = "JPEG" if ext in (".jpg", ".jpeg") else ext.lstrip(".").upper()
+        if fmt == "JPEG":
+            save_kwargs["quality"] = int(jpeg_quality)
+            if chroma_444:
+                save_kwargs["subsampling"] = 0
+        pil_im.save(buf_io, format=fmt, **save_kwargs)
+        raw = buf_io.getvalue()
+    else:
+        params: list[int] = []
+        if ext in (".jpg", ".jpeg"):
+            params = [int(cv2.IMWRITE_JPEG_QUALITY), int(jpeg_quality)]
+            if chroma_444 and hasattr(cv2, "IMWRITE_JPEG_SAMPLING_FACTOR") and hasattr(cv2, "IMWRITE_JPEG_SAMPLING_FACTOR_444"):
+                params.extend([int(cv2.IMWRITE_JPEG_SAMPLING_FACTOR), int(cv2.IMWRITE_JPEG_SAMPLING_FACTOR_444)])
+        ok, buf = cv2.imencode(ext, img, params)
+        if not ok:
+            raise RuntimeError(f"Failed to encode image: {path}")
+        raw = buf.tobytes()
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
     tmp_path = Path(tmp_name)
     try:
