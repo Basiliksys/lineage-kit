@@ -440,7 +440,7 @@ def is_living(indi: Node, current_year: int, cutoff_years: int) -> bool:
     return birth_year > (current_year - cutoff_years)
 
 
-_UA_CASE_SUFFIX = r"[а-яіїєґА-ЯІЇЄҐ'’]{0,4}"
+_UA_CASE_SUFFIX = r"(?:ього|ьому|ієві|ові|еві|єві|ого|ому|ями|ами|ах|ях|ієм|ем|єм|ом|ой|ою|ею|єю|ів|им|ім|ий|ій|ія|ії|иє|іє|ію|ої|у|ю|а|я|і|и|ї|е|є|о|й|ь)?"
 
 
 def _living_word_regex(word: str) -> str:
@@ -492,7 +492,7 @@ def collect_living_name_patterns(records: list[Node], living_ids: set[str]) -> r
                     if alpha_len >= 4 and full.casefold() not in seen_phrases:
                         seen_phrases.add(full.casefold())
                         rx = _phrase_oblique_regex(full)
-                        if rx:
+                        if rx and not re.search(rx, deceased_blob, re.IGNORECASE):
                             patterns.append(rx)
                     # Also match First + Patronymic or First + Surname 2-word pairs in oblique cases
                     words = [w for w in full.split() if sum(c.isalpha() for c in w) >= 2]

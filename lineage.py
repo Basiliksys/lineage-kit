@@ -259,6 +259,8 @@ def main(argv: list[str] | None = None) -> int:
     if ns.command == "quality":
         return _run_script("code_quality_gate.py", ["--dir", ".", *rest])
     if ns.command == "test":
+        if "--parallel" in rest:
+            return _run_script("run_parallel_tests.py", [a for a in rest if a != "--parallel"])
         rc1 = subprocess.run(
             [sys.executable, "-X", "utf8", "-m", "unittest", "discover", "-s", "scripts", "-p", "test_*.py", *rest],
             cwd=str(REPO_ROOT),

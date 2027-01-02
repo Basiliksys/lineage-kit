@@ -67,3 +67,9 @@
    > **Правило позитивного контролю:** статус `Negative` ставиться **лише** після підтвердження, що колекція реально проіндексована/читабельна (позитивний контроль). Якщо сторінка є JS-SPA, повернула `403`, або вимагає CAPTCHA/логін — фіксуйте `Unverified-Empty` або `Blocked` (`--blocked-url`), а не `Negative`.
    >
    > Для нових відкритих лідів використовуйте `research_engine.py add-lead`; для безпечної передачі кириличного JSON у PowerShell 5.1 — `research_engine.py stage --payload-stdin`.
+
+## 4. Активовані оптимізації та відкриті бази
+- **Компактні `findings.md` + FTS5-пошук:** не читайте великі `inbox/*/findings.md` (>25 KB) цілком — шукайте через `scripts/lineage_fts_index.py search` (індексує й `findings.md`, і `findings_archive.md`), а старі секції без втрат переносьте через `scripts/compact_findings.py --apply`.
+- **Анти-`429` та монтаж сканів:** `scripts/wikimedia_fetch_v2.py` має міжпроцесний throttle (`data/cache/.wikimedia_rate.lock`); для первинного тріажу й заголовків використовуйте `scripts/omniroute_vision_triage.py --montage 2x2` (4 сторінки в 1 запиті).
+- **Токен-ефективний браузер (`PinchTab`):** `pinchtab scrape <url>`, `pinchtab nav <url> --snap`, `pinchtab click <ref> --snap-diff`, `pinchtab handoff` (для логіну/CAPTCHA).
+- **Відкриті бази даних:** повний каталог (`searcharchives.net.ua`, `inspector.duckarchive.com`, `pra.in.ua`, `roots.in.ua`, `reabit.org.ua`, `geneteka`, `wolyn-metryki.pl`, `ridni.org`, `arolsen-archives.org`, `koreni.org.ua`) — у [references/regional-source-routes.md](../references/regional-source-routes.md).

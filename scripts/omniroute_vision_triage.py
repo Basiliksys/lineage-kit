@@ -526,6 +526,46 @@ def print_compact_summary(payload: dict) -> None:
         print(f"UNTRUSTED PAGES (verify manually): {untrusted_pages}", flush=True)
 
 
+
+def build_montage_grid(
+    img_paths: list[Path],
+    cols: int = 2,
+    tile_size: int = 640,
+    header_crop: bool = False,
+    jpeg_quality: int = 80,
+) -> tuple[bytes, list[dict[str, Any]]]:
+    """Pack up to cols*2 scans into a single labeled contact sheet to cut vision tokens by 3-4x."""
+    import io
+    from PIL import Image, ImageDraw  # type: ignore
+
+    if not img_paths:
+        raise ValueError("build_montage_grid requires at least one image")
+    rows = (len(img_paths) + cols - 1) // cols
+    tile_h = int(tile_size * 0.42) if header_crop else tile_size
+    canvas = Image.new("RGB", (cols * tile_size, rows * tile_h), (245, 245, 245))
+    draw = ImageDraw.Draw(canvas)
+    resample = getattr(getattr(Image, "Resampling", Image), "LANCZOS", Image.BICUBIC)
+    tile_map: list[dict[str, Any]] = []
+
+    for idx, p in enumerate(img_paths):
+        r, c = divmod(idx, cols)
+        x0, y0 = c * tile_size, r * tile_h
+        with Image.open(p) as im:
+            im = im.convert("RGB")
+            if header_crop:
+                w, h = im.size
+                im = im.crop((0, 0, w, max(1, int(h * 0.30))))
+            im.thumbnail((tile_size - 8, tile_h - 24), resample)
+            canvas.paste(im, (x0 + 4, y0 + 20))
+        label = f"[{idx + 1}] {p.name}"
+        draw.rectangle([x0, y0, x0 + tile_size, y0 + 18], fill=(15, 23, 42))
+        draw.text((x0 + 6, y0 + 3), label[:48], fill=(255, 255, 255))
+        tile_map.append({"tile": idx + 1, "file": p.name, "path": str(p)})
+
+    buf = io.BytesIO()
+    canvas.save(buf, format="JPEG", quality=jpeg_quality, optimize=True)
+    return buf.getvalue(), tile_map
+
 def main() -> int:
     configure_utf8()
     parser = argparse.ArgumentParser(description="OmniRoute free-vision archival scan triage with Ollama fallback")
@@ -567,6 +607,7 @@ def main() -> int:
     )
     parser.add_argument("--delay", type=float, default=0.4, help="Delay between requests (s)")
     parser.add_argument("--timeout", type=int, default=60, help="HTTP timeout (s)")
+    parser.add_argument("--montage", choices=("off", "2x2"), default="off", help="Pack 4 pages per vision call (2x2 contact sheet, ~65-75% token reduction)")
     parser.add_argument("--workers", type=int, default=2, help="Concurrent triage workers (default: 2)")
     parser.add_argument(
         "--header-crop-ratio",

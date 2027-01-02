@@ -94,8 +94,31 @@ def decode_cursor(cursor: str | None) -> int:
         return 0
 
 
+
+_KEEP_EMPTY_KEYS = frozenset({"hits", "persons", "leads", "cited_evidence", "targets", "anomalies", "error", "events", "names", "sources", "families", "missing_evidence_ids", "attention_queue"})
+
+
+def _prune_empty(obj: Any) -> Any:
+    """Strip empty string / None dict entries to minimize Antigravity MCP token consumption."""
+    if isinstance(obj, dict):
+        out: dict[str, Any] = {}
+        for k, v in obj.items():
+            if v is None or v == "":
+                if k in _KEEP_EMPTY_KEYS:
+                    out[k] = v
+                continue
+            pv = _prune_empty(v)
+            if pv == [] and k not in _KEEP_EMPTY_KEYS:
+                continue
+            out[k] = pv
+        return out
+    if isinstance(obj, list):
+        return [_prune_empty(x) for x in obj]
+    return obj
+
 def cap_inline_payload(payload: dict[str, Any], max_bytes: int = MAX_INLINE_BYTES) -> dict[str, Any]:
-    """Ensure UTF-8 JSON size stays <= max_bytes (8.8 KB default) so MCP hosts keep output inline."""
+    """Prune empty fields and ensure UTF-8 JSON size stays <= max_bytes (8.8 KB default)."""
+    payload = _prune_empty(payload)
     encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     if len(encoded) <= max_bytes:
         return payload
@@ -125,90 +148,78 @@ def cap_inline_payload(payload: dict[str, Any], max_bytes: int = MAX_INLINE_BYTE
 TOOLS_SPEC: list[dict[str, Any]] = [
     {
         "name": "search_evidence",
-        "description": "Search evidence.jsonl, candidates, leads, and checked_scopes via local dual FTS5 (unicode61 + trigram + Daitch-Mokotoff Soundex). Inline-capped at 8.8 KB with opaque cursor pagination.",
+        "description": "FTS5 search over evidence, candidates, leads, scopes (8.8KB cap).",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "query": {"type": "string", "description": "Search terms (Ukrainian, Russian, pre-1918 Cyrillic, surname, village, archive fond)."},
-                "doc_type": {"type": "string", "enum": ["evidence", "candidate", "lead", "scope"], "description": "Optional filter by record type."},
+                "query": {"type": "string", "description": "Cyrillic/surname/village/fond query."},
+                "doc_type": {"type": "string", "enum": ["evidence", "candidate", "lead", "scope"]},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 25, "default": 8},
                 "detail": {"type": "string", "enum": ["concise", "detailed"], "default": "concise"},
-                "cursor": {"type": "string", "description": "Opaque pagination cursor from a previous response's nextCursor."},
+                "cursor": {"type": "string"},
             },
             "required": ["query"],
         },
     },
     {
         "name": "get_person_card",
-        "description": "Return a compact structured card for a single GEDCOM individual (@I12@ or I12), including vital events, linked families, and source citations.",
+        "description": "Structured card for one GEDCOM INDI (@I12@ or I12).",
         "inputSchema": {
             "type": "object",
-            "properties": {
-                "indi_id": {"type": "string", "description": "GEDCOM INDI xref such as '@I24@' or 'I24'."},
-            },
+            "properties": {"indi_id": {"type": "string"}},
             "required": ["indi_id"],
         },
     },
     {
         "name": "batch_get_persons",
-        "description": "Composite batch read: return structured cards for up to 20 GEDCOM individuals in a single MCP round-trip (inline-capped at 8.8 KB).",
+        "description": "Fetch up to 20 GEDCOM INDI cards in 1 call (8.8KB cap).",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "indi_ids": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                    "minItems": 1,
-                    "maxItems": 20,
-                    "description": "List of GEDCOM INDI xrefs (e.g. ['@I1@', '@I2@', '@I3@']).",
-                },
-                "include_notes": {"type": "boolean", "default": False, "description": "Include truncated notes per person (default false for minimal token usage)."},
+                "indi_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 20},
+                "include_notes": {"type": "boolean", "default": False},
             },
             "required": ["indi_ids"],
         },
     },
     {
         "name": "list_frontier_leads",
-        "description": "Return active frontier_queue leads and attention_queue items without the 78% checked_scopes token bloat. Inline-capped at 8.8 KB with cursor pagination.",
+        "description": "Active frontier leads without checked_scopes bloat (8.8KB cap).",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "status": {"type": "string", "description": "Optional status filter (e.g. 'open', 'in_progress', 'all'). Default 'all'."},
+                "status": {"type": "string"},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 30, "default": 10},
                 "detail": {"type": "string", "enum": ["concise", "detailed"], "default": "concise"},
-                "cursor": {"type": "string", "description": "Opaque pagination cursor from a previous response's nextCursor."},
+                "cursor": {"type": "string"},
             },
         },
     },
     {
         "name": "get_audit_summary",
-        "description": "Run local deterministic health, GEDCOM 5.5.1 provenance, and PII audit (0 LLM tokens).",
+        "description": "Deterministic health, GEDCOM 5.5.1 provenance, and PII audit.",
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
         "name": "build_audit_packet",
-        "description": "Build a minimal Tier-3 Antigravity Audit Packet for a specific candidate ID (only candidate fields, gate_result, and directly cited evidence records; inline-capped at 8.8 KB).",
+        "description": "Minimal audit packet for one candidate ID + cited evidence.",
         "inputSchema": {
             "type": "object",
-            "properties": {
-                "candidate_id": {"type": "string", "description": "Candidate ID from candidates.json (e.g. 'C0050')."},
-            },
+            "properties": {"candidate_id": {"type": "string"}},
             "required": ["candidate_id"],
         },
     },
     {
         "name": "session_snapshot",
-        "description": "Sub-50 ms SessionStart workspace snapshot (<= 1.5 KB): canonical INDI/FAM/evidence/candidate counts, top-3 frontier leads, and git branch/head.",
+        "description": "Fast <=1.5KB workspace snapshot (counts, top-3 leads, git branch).",
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
         "name": "get_brick_wall_dossier",
-        "description": "Return top archival brick walls (ROI-ranked) and chronological anomalies for a GEDCOM file.",
+        "description": "ROI-ranked archival brick walls and chronology anomalies.",
         "inputSchema": {
             "type": "object",
-            "properties": {
-                "top_n": {"type": "integer", "minimum": 1, "maximum": 15, "default": 5}
-            },
+            "properties": {"top_n": {"type": "integer", "minimum": 1, "maximum": 15, "default": 5}},
             "additionalProperties": False,
         },
     },
@@ -225,18 +236,48 @@ class LineageReadOnlyService:
         self.db_path = db_path
         self.redact_living = redact_living or (os.environ.get("LINEAGE_MCP_REDACT_LIVING") == "1")
         self.cutoff_years = max(105, int(cutoff_years))
+        self._text_cache: dict[Path, tuple[tuple[int, int], str]] = {}
+        self._json_cache: dict[Path, tuple[tuple[int, int], Any]] = {}
+        self._living_cache: tuple[tuple[int, int], tuple[set[str], Any]] | None = None
         self._ensure_index()
+
+    def _stat_sig(self, path: Path) -> tuple[int, int]:
+        st = path.stat()
+        return (st.st_mtime_ns, st.st_size)
+
+    def _read_text_cached(self, path: Path) -> str:
+        sig = self._stat_sig(path)
+        hit = self._text_cache.get(path)
+        if hit is not None and hit[0] == sig:
+            return hit[1]
+        txt = path.read_text(encoding="utf-8", errors="replace")
+        self._text_cache[path] = (sig, txt)
+        return txt
+
+    def _read_json_cached(self, path: Path) -> Any:
+        sig = self._stat_sig(path)
+        hit = self._json_cache.get(path)
+        if hit is not None and hit[0] == sig:
+            return hit[1]
+        obj = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+        self._json_cache[path] = (sig, obj)
+        return obj
 
     def _get_living_guard(self) -> tuple[set[str], Any]:
         ged = self.data_dir / "family.ged"
         if not self.redact_living or not ged.is_file():
             return set(), None
+        sig = self._stat_sig(ged)
+        if self._living_cache is not None and self._living_cache[0] == sig:
+            return self._living_cache[1]
         import datetime as _dt
         import gedcom_tools as _gt
         recs, _ = _gt.parse_gedcom(ged)
         cur_yr = _dt.date.today().year
         liv_ids = {r.xref for r in recs if r.tag == "INDI" and r.xref and _gt.is_living(r, cur_yr, self.cutoff_years)}
-        return liv_ids, _gt.collect_living_name_patterns(recs, liv_ids)
+        res = (liv_ids, _gt.collect_living_name_patterns(recs, liv_ids))
+        self._living_cache = (sig, res)
+        return res
 
     def _scrub_obj(self, obj: Any, liv_ids: set[str], pat: Any) -> Any:
         if isinstance(obj, dict):
@@ -327,14 +368,14 @@ class LineageReadOnlyService:
         ged_path = self.data_dir / "family.ged"
         if not ged_path.is_file():
             return {"error": "family.ged not found"}
-        txt = ged_path.read_text(encoding="utf-8", errors="replace")
+        txt = self._read_text_cached(ged_path)
         return cap_inline_payload(self._parse_person_from_text(txt, indi_id, include_notes=True))
 
     def batch_get_persons(self, indi_ids: list[str], include_notes: bool = False) -> dict[str, Any]:
         ged_path = self.data_dir / "family.ged"
         if not ged_path.is_file():
             return {"error": "family.ged not found"}
-        txt = ged_path.read_text(encoding="utf-8", errors="replace")
+        txt = self._read_text_cached(ged_path)
         seen: set[str] = set()
         persons: list[dict[str, Any]] = []
         for raw_id in indi_ids[:20]:
@@ -362,7 +403,7 @@ class LineageReadOnlyService:
         fq_path = self.data_dir / "frontier_queue.json"
         if not fq_path.is_file():
             return {"error": "frontier_queue.json not found"}
-        fq = json.loads(fq_path.read_text(encoding="utf-8", errors="replace"))
+        fq = self._read_json_cached(fq_path)
         leads = fq.get("leads", [])
         if status and status.lower() != "all":
             leads = [l for l in leads if str(l.get("status", "")).lower() == status.lower()]
@@ -401,14 +442,14 @@ class LineageReadOnlyService:
         ev_path = self.data_dir / "evidence.jsonl"
         if not cand_path.is_file():
             return {"error": "candidates.json not found"}
-        cands = json.loads(cand_path.read_text(encoding="utf-8", errors="replace")).get("candidates", [])
+        cands = self._read_json_cached(cand_path).get("candidates", [])
         target = next((c for c in cands if str(c.get("id")) == candidate_id), None)
         if not target:
             return {"error": f"Candidate {candidate_id} not found"}
         wanted_eids = set(target.get("evidence_ids") or [])
         cited_evidence: list[dict[str, Any]] = []
         if ev_path.is_file() and wanted_eids:
-            for line in ev_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            for line in self._read_text_cached(ev_path).splitlines():
                 if not line.strip():
                     continue
                 rec = json.loads(line)
@@ -435,22 +476,22 @@ class LineageReadOnlyService:
         counts: dict[str, int] = {"indi": 0, "fam": 0, "evidence": 0, "candidates_open": 0, "candidates_total": 0}
         ged_path = self.data_dir / "family.ged"
         if ged_path.is_file():
-            gtxt = ged_path.read_text(encoding="utf-8", errors="replace")
+            gtxt = self._read_text_cached(ged_path)
             counts["indi"] = len(re.findall(r"^0 @I\d+@ INDI\b", gtxt, re.M))
             counts["fam"] = len(re.findall(r"^0 @F\d+@ FAM\b", gtxt, re.M))
         ev_path = self.data_dir / "evidence.jsonl"
         if ev_path.is_file():
-            counts["evidence"] = sum(1 for ln in ev_path.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip())
+            counts["evidence"] = sum(1 for ln in self._read_text_cached(ev_path).splitlines() if ln.strip())
         cand_path = self.data_dir / "candidates.json"
         if cand_path.is_file():
-            cands = json.loads(cand_path.read_text(encoding="utf-8", errors="replace")).get("candidates", [])
+            cands = self._read_json_cached(cand_path).get("candidates", [])
             counts["candidates_total"] = len(cands)
             counts["candidates_open"] = sum(1 for c in cands if c.get("status") not in ("promoted", "rejected-match"))
 
         top_leads: list[dict[str, Any]] = []
         fq_path = self.data_dir / "frontier_queue.json"
         if fq_path.is_file():
-            fq = json.loads(fq_path.read_text(encoding="utf-8", errors="replace"))
+            fq = self._read_json_cached(fq_path)
             for l in fq.get("leads", [])[:3]:
                 top_leads.append({
                     "id": l.get("id"),
@@ -475,10 +516,7 @@ class LineageReadOnlyService:
             "git_branch": git_branch or "n/a",
             "counts": counts,
             "top_leads": top_leads,
-            "guardrails": [
-                "NEVER run apply_edits on data/family.ged, data/evidence.jsonl, data/candidates.json, or *.db*",
-                "Use batch_get_persons / search_evidence instead of repeated get_person_card calls",
-            ],
+            "guardrails": ["No apply_edits on data/*; use batch_get_persons/search_evidence"],
         }
         try:
             import self_improve_engine as _sie

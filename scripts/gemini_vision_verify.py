@@ -38,6 +38,8 @@ from typing import Any
 
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_MEDIA_RESOLUTION = "medium"
+DEFAULT_MAX_OUTPUT_TOKENS = 600
+DEFAULT_MAX_SIDE = 1600
 DEFAULT_THINKING_BUDGET = 0
 DEFAULT_THINKING_LEVEL = "minimal"
 DEFAULT_CACHE_MODE = "off"
@@ -403,6 +405,59 @@ def collect_images(inputs: list[Path]) -> list[Path]:
     return out
 
 
+
+def build_response_schema(with_bboxes: bool = True) -> dict[str, Any]:
+    """Compact native JSON schema for Gemini structured output (cuts prompt schema prose)."""
+    entry_props: dict[str, Any] = {
+        "entry_no": {"type": "STRING", "nullable": True},
+        "persons": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "roles": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "ages_or_dates": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "verbatim_quote": {"type": "STRING"},
+        "confidence": {"type": "STRING", "enum": ["high", "medium", "low"]},
+    }
+    if with_bboxes:
+        entry_props["box_2d"] = {"type": "ARRAY", "items": {"type": "INTEGER"}}
+    return {
+        "type": "OBJECT",
+        "properties": {
+            "has_target_hit": {"type": "BOOLEAN"},
+            "matched_surnames": {"type": "ARRAY", "items": {"type": "STRING"}},
+            "village_or_parish": {"type": "STRING", "nullable": True},
+            "year_or_date_old_style": {"type": "STRING", "nullable": True},
+            "entries": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": entry_props}},
+            "legibility_notes": {"type": "STRING"},
+        },
+        "required": ["has_target_hit", "matched_surnames", "entries", "legibility_notes"],
+    }
+
+
+def _prepare_image_bytes(img_path: Path, max_side: int = DEFAULT_MAX_SIDE, jpeg_quality: int = 82) -> tuple[bytes, str]:
+    """Downscale oversized scans via PIL before upload (2-4x faster upload, identical media_resolution tokens)."""
+    raw = img_path.read_bytes()
+    mime = "image/png" if img_path.suffix.lower() == ".png" else "image/jpeg"
+    if max_side <= 0:
+        return raw, mime
+    try:
+        import io
+        from PIL import Image  # type: ignore
+
+        with Image.open(io.BytesIO(raw)) as im:
+            w, h = im.size
+            if max(w, h) <= max_side:
+                return raw, mime
+            im = im.convert("RGB")
+            resample = getattr(getattr(Image, "Resampling", Image), "LANCZOS", Image.BICUBIC)
+            im.thumbnail((max_side, max_side), resample)
+            buf = io.BytesIO()
+            im.save(buf, format="JPEG", quality=jpeg_quality, optimize=True)
+            resized = buf.getvalue()
+            if len(resized) < len(raw):
+                return resized, "image/jpeg"
+    except Exception:  # noqa: BLE001
+        pass
+    return raw, mime
+
 def verify_single_image(
     client: Any,
     img_path: Path,
@@ -416,12 +471,13 @@ def verify_single_image(
     thinking_budget: int = DEFAULT_THINKING_BUDGET,
     thinking_level: str = "",
     cache_mode: str = DEFAULT_CACHE_MODE,
+    max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
+    max_side: int = DEFAULT_MAX_SIDE,
 ) -> dict[str, Any]:
     """Run one stateless Gemini API call for a single archival scan."""
     from google.genai import types  # type: ignore
 
-    mime = "image/png" if img_path.suffix.lower() == ".png" else "image/jpeg"
-    img_bytes = img_path.read_bytes()
+    img_bytes, mime = _prepare_image_bytes(img_path, max_side=max_side)
     sys_instr = build_system_instruction(doc_type)
     user_prompt = build_user_prompt(
         targets,
@@ -436,6 +492,8 @@ def verify_single_image(
     config_kwargs: dict[str, Any] = {
         "system_instruction": sys_instr,
         "response_mime_type": "application/json",
+        "response_schema": build_response_schema(with_bboxes=with_bboxes),
+        "max_output_tokens": max(128, int(max_output_tokens)),
         "temperature": 0.1,
     }
     res_map = {
@@ -474,9 +532,13 @@ def verify_single_image(
     try:
         gen_cfg = types.GenerateContentConfig(**config_kwargs)
     except TypeError:
-        # Older SDK versions may not accept cache_control
+        # Older SDK versions may not accept cache_control or response_schema
         config_kwargs.pop("cache_control", None)
-        gen_cfg = types.GenerateContentConfig(**config_kwargs)
+        try:
+            gen_cfg = types.GenerateContentConfig(**config_kwargs)
+        except TypeError:
+            config_kwargs.pop("response_schema", None)
+            gen_cfg = types.GenerateContentConfig(**config_kwargs)
 
     resp = client.models.generate_content(
         model=model,
@@ -562,6 +624,33 @@ def _parse_llm_json(raw_text: str) -> dict[str, Any]:
     return {"raw_text": raw_text, "parse_error": True}
 
 
+
+def render_antigravity_digest(results: list[dict[str, Any]]) -> str:
+    """Render an ultra-compact Markdown digest for Antigravity: hits/untrusted first, negatives collapsed."""
+    hits: list[dict[str, Any]] = []
+    negatives: list[str] = []
+    for r in results:
+        res = r.get("result") if isinstance(r.get("result"), dict) else {}
+        fname = str(r.get("file") or "?")
+        if res.get("has_target_hit") or res.get("parse_error"):
+            hits.append(r)
+        else:
+            negatives.append(fname)
+    lines = [f"# Vision Verify Digest (total={len(results)}, hits={len(hits)}, clean_neg={len(negatives)})"]
+    for h in hits:
+        res = h.get("result") if isinstance(h.get("result"), dict) else {}
+        surnames = ", ".join(res.get("matched_surnames") or [])
+        village = res.get("village_or_parish") or "?"
+        dt_os = res.get("year_or_date_old_style") or "?"
+        lines.append(f"- **HIT `{h.get('file')}`** | {village} | {dt_os} | {surnames}")
+        for e in (res.get("entries") or [])[:5]:
+            q = str(e.get("verbatim_quote") or "")[:140]
+            conf = e.get("confidence", "?")
+            lines.append(f"  - [{conf}] {q}")
+    if negatives:
+        lines.append(f"- **Clean negatives ({len(negatives)}):** " + ", ".join(negatives))
+    return "\n".join(lines) + "\n"
+
 def export_batch_jsonl(
     images: list[Path],
     out_jsonl: Path,
@@ -595,8 +684,8 @@ def export_batch_jsonl(
     media_res_level = f"MEDIA_RESOLUTION_{media_resolution.upper()}"
     lines: list[str] = []
     for img_path in images:
-        mime = "image/png" if img_path.suffix.lower() == ".png" else "image/jpeg"
-        b64 = base64.b64encode(img_path.read_bytes()).decode("ascii")
+        raw_bytes, mime = _prepare_image_bytes(img_path, max_side=DEFAULT_MAX_SIDE)
+        b64 = base64.b64encode(raw_bytes).decode("ascii")
         user_prompt = build_user_prompt(
             targets,
             omniroute_hint=hints.get(str(img_path)),
@@ -605,6 +694,7 @@ def export_batch_jsonl(
         )
         gen_cfg: dict[str, Any] = {
             "responseMimeType": "application/json",
+            "maxOutputTokens": DEFAULT_MAX_OUTPUT_TOKENS,
             "temperature": 0.1,
             "thinkingConfig": thinking_cfg,
         }
@@ -676,6 +766,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--ledger", type=Path, default=Path("data/gemini_spend_ledger.jsonl"), help="Local JSONL spend ledger path")
     p.add_argument("--out-json", type=Path, default=None, help="Optional aggregated verification summary JSON path")
     p.add_argument("--out-md", type=Path, default=None, help="Optional aggregated verification summary Markdown path")
+    p.add_argument("--allow-paid-api", action="store_true", default=True, help="Allow live Gemini Developer API calls within --budget-cap-usd (enabled by default; flag kept for backward compatibility)")
     return p
 
 
@@ -761,6 +852,8 @@ def main(argv: list[str] | None = None) -> int:
                 thinking_budget=args.thinking_budget,
                 thinking_level=args.thinking_level,
                 cache_mode=args.cache_mode,
+                max_output_tokens=args.max_output_tokens,
+                max_side=args.max_side,
             )
             atomic_write_json(out_path, payload)
             collected_payloads.append(payload)

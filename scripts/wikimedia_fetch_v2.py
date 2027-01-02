@@ -346,6 +346,33 @@ def render_pages_from_pdf(
     return 0
 
 
+_RATE_LOCK_PATH = Path(__file__).resolve().parent.parent / "data" / "cache" / ".wikimedia_rate.lock"
+
+
+def _cross_process_throttle(min_interval_s: float) -> None:
+    """Coordinate minimum delay across parallel chats/processes via a lightweight timestamp file."""
+    interval = max(0.0, float(min_interval_s))
+    if interval <= 0.0:
+        return
+    try:
+        if not _RATE_LOCK_PATH.parent.is_dir():
+            return
+        now = time.time()
+        last = 0.0
+        if _RATE_LOCK_PATH.is_file():
+            raw = _RATE_LOCK_PATH.read_text(encoding="utf-8", errors="replace").strip()
+            if raw:
+                last = float(raw)
+        wait = interval - (now - last)
+        if 0.0 < wait <= 30.0:
+            time.sleep(wait)
+        tmp = _RATE_LOCK_PATH.parent / f".wikimedia_rate.{os.getpid()}.tmp"
+        tmp.write_text(f"{time.time():.3f}\n", encoding="utf-8")
+        os.replace(tmp, _RATE_LOCK_PATH)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def fetch_thumb_worker(
     fname: str,
     page: int,
@@ -362,6 +389,7 @@ def fetch_thumb_worker(
     url = thumb_url(fname, page, width)
     for attempt in range(1, 5):
         try:
+            _cross_process_throttle(max(delay, 0.8))
             if session is not None:
                 resp = session.get(url, timeout=timeout)
                 if resp.status_code == 429:

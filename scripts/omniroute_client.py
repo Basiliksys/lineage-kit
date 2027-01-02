@@ -126,6 +126,7 @@ def main() -> int:
     parser.add_argument("--temperature", type=float, default=0.2)
     parser.add_argument("--timeout", type=int, default=90)
     parser.add_argument("--endpoint", default=DEFAULT_ENDPOINT)
+    parser.add_argument("--pretty", action="store_true", help="Pretty-print JSON output with indent=2")
     parser.add_argument("--json", action="store_true", help="Print structured JSON result")
     args = parser.parse_args()
 
@@ -176,7 +177,8 @@ def main() -> int:
                     "usage": resp_data.get("usage"),
                 },
                 ensure_ascii=False,
-                indent=2,
+                indent=2 if args.pretty else None,
+                separators=None if args.pretty else (",", ":"),
             ),
             flush=True,
         )

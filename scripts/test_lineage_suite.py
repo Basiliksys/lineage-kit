@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -380,7 +381,27 @@ class TestConfigsAndOpsScripts(unittest.TestCase):
 class TestUpgradedTreeAndPatchedEngine(unittest.TestCase):
     def test_synthetic_demo_tree_integrity_and_csp(self) -> None:
         import re
-        html = (_find_html("family_tree_private.html")).read_text(encoding="utf-8")
+        demo_ged = REPO_ROOT / "sample_data" / "family.ged"
+        if demo_ged.is_file() and (OUT_DIR / "build_tree.py").is_file():
+            with tempfile.TemporaryDirectory() as td:
+                out_html = Path(td) / "demo_private.html"
+                subprocess.run(
+                    [
+                        sys.executable,
+                        str(OUT_DIR / "build_tree.py"),
+                        "--gedcom", str(demo_ged),
+                        "--out", str(out_html),
+                        "--include-living",
+                        "--evidence", str(REPO_ROOT / "sample_data" / "evidence.jsonl"),
+                        "--candidates", str(REPO_ROOT / "sample_data" / "candidates.json"),
+                    ],
+                    cwd=str(REPO_ROOT),
+                    check=True,
+                    capture_output=True,
+                )
+                html = out_html.read_text(encoding="utf-8")
+        else:
+            html = (_find_html("family_tree_private.html")).read_text(encoding="utf-8")
         self.assertIn("connect-src 'none'", html)
         m = re.search(r'<script[^>]*id="tree-data"[^>]*>(.*?)</script>', html, re.S)
         self.assertIsNotNone(m, "tree-data JSON missing")
@@ -627,10 +648,7 @@ class TestSprint2DiscoveryTriageAndSearch(unittest.TestCase):
         self.assertEqual(probes[0], prev_probes)
 
     def test_preprocess_dual_channel_sauvola_and_header_crop(self) -> None:
-        try:
-            import numpy as np
-        except ImportError:
-            self.skipTest("optional numpy not installed")
+        import numpy as np
         import preprocess_scan as ps
         gray = np.full((200, 300), 220, dtype=np.uint8)
         gray[40:60, 50:250] = 30
@@ -1009,20 +1027,16 @@ class TestSprint4DeepAuditHardening(unittest.TestCase):
         self.assertFalse(gfp._is_valid_rnokpp(make_rnokpp("99999")))
 
     def test_s4_preprocess_444_sauvola_dp_seam_and_village_interpolation(self) -> None:
+        import numpy as np
+        import preprocess_scan as ps
         import binary_locate_village as blv
 
-        try:
-            import numpy as np
-            import preprocess_scan as ps
-
-            # DP gutter seam on synthetic 2-page spread with dark center crease
-            spread = np.full((120, 200), 230, dtype=np.uint8)
-            spread[:, 98:102] = 40
-            seam_x = ps.find_gutter_dp_seam(spread)
-            self.assertIsInstance(seam_x, int)
-            self.assertTrue(90 <= seam_x <= 110, f"Unexpected gutter seam x={seam_x}")
-        except ImportError:
-            pass
+        # DP gutter seam on synthetic 2-page spread with dark center crease
+        spread = np.full((120, 200), 230, dtype=np.uint8)
+        spread[:, 98:102] = 40
+        seam_x = ps.find_gutter_dp_seam(spread)
+        self.assertIsInstance(seam_x, int)
+        self.assertTrue(90 <= seam_x <= 110, f"Unexpected gutter seam x={seam_x}")
 
         # Monotonic segment split on inverted book
         segs = blv.split_monotonic_segments({10: "Андріївка", 50: "Пирятин", 80: "Бершадь", 100: "Лубни"})
@@ -1413,25 +1427,283 @@ class TestSprint9AnalyzerHeraldryAndUI(unittest.TestCase):
             self.assertTrue((out / "lineage_health_report.html").exists())
 
     def test_heraldry_svg_uht_compliance(self):
-        svg_path = REPO_ROOT / "heraldry" / "family_crest.svg"
-        blazon_path = REPO_ROOT / "heraldry" / "COAT_OF_ARMS_BLAZON.md"
+        import xml.etree.ElementTree as ET
+        heraldry_dir = REPO_ROOT / "heraldry"
+        svg_path = heraldry_dir / "family_crest.svg"
+        blazon_path = heraldry_dir / "COAT_OF_ARMS_BLAZON.md"
         self.assertTrue(svg_path.exists())
         self.assertTrue(blazon_path.exists())
         svg = svg_path.read_text(encoding="utf-8")
         self.assertIn("ПАМʼЯТЬ РОДУ · ІСТИНА ДЖЕРЕЛ", svg)
         self.assertIn("#1E4E8C", svg)
         self.assertIn("#E6B422", svg)
-        # UHT guardrail: no dates like 1792 inside shield text
-        self.assertNotIn(">1792<", svg)
+        if not (heraldry_dir / "heraldry_catalog.json").exists():
+            self.assertIn("viewBox=", svg)
+            return
+        expected_svgs = [
+            "family_crest.svg",
+            "bielousov_family.svg",
+            "bielousov_viacheslav.svg",
+            "patoka_volodymyr.svg",
+            "patoka_vladyslav.svg",
+            "patoka_artem.svg",
+        ]
+        for fname in expected_svgs:
+            p = heraldry_dir / fname
+            self.assertTrue(p.exists(), f"Missing heraldry SVG: {fname}")
+            content = p.read_text(encoding="utf-8")
+            root = ET.fromstring(content)
+            self.assertEqual(root.attrib.get("viewBox"), "0 0 600 800", f"Unexpected viewBox in {fname}")
+            # UHT guardrail: no dates like 1792 inside shield text and unified gold palette only
+            self.assertNotIn(">1792<", content, f"Forbidden date inside shield: {fname}")
+            self.assertNotIn("#F2C94C", content.upper(), f"Non-canonical duplicate gold hex in {fname}")
 
     def test_frontend_v7_atlas_brickwalls_and_heraldry(self):
         priv = (_find_html("family_tree_private.html")).read_text(encoding="utf-8")
+        pub = (_find_html("family_tree_public.html")).read_text(encoding="utf-8")
         self.assertIn('id="crest-btn"', priv)
         self.assertIn('id="heraldry-modal"', priv)
         self.assertIn("Історико-географічний атлас роду", priv)
         self.assertIn("Глухі кути (Brick Walls)", priv)
         self.assertNotIn("__PAGE_TITLE__", priv)
         self.assertNotIn("__TREE_PAYLOAD__", priv)
+        # Easter-egg personal coats of arms in private tree only
+        if not (REPO_ROOT / "heraldry" / "heraldry_catalog.json").exists():
+            return
+        self.assertTrue((REPO_ROOT / "heraldry" / "heraldry_catalog.json").exists())
+        for fn in (
+            "bielousov_family.png",
+            "bielousov_viacheslav.png",
+            "patoka_volodymyr.png",
+            "patoka_vladyslav.png",
+            "patoka_artem.png",
+            "family_crest_grand.png",
+        ):
+            self.assertTrue((REPO_ROOT / "heraldry" / "art" / fn).exists(), f"Missing art PNG: {fn}")
+        self.assertIn("heraldry-easter-egg", priv)
+        self.assertIn("data:image/jpeg;base64,", priv)
+        self.assertIn("bielousov_family.png", priv)
+        self.assertIn("patoka_artem.png", priv)
+        self.assertIn("family_crest_grand.png", priv)
+        self.assertNotIn("__GRAND_HERALDRY_IMG__", priv)
+        # Privacy isolation: living persons' personal heraldry must not leak into public HTML
+        self.assertIn("data:image/jpeg;base64,", pub)
+        self.assertNotIn("patoka_artem.png", pub)
+        self.assertNotIn("bielousov_viacheslav.png", pub)
+        self.assertNotIn("__GRAND_HERALDRY_IMG__", pub)
+
+
+class TestArchivePromoted(unittest.TestCase):
+    def test_archive_promoted_preserves_ids_and_fts_recall(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            cands_path = d / "candidates.json"
+            arch_path = d / "promoted_candidates_archive.jsonl"
+            cands_path.write_text(
+                json.dumps(
+                    {
+                        "version": 1,
+                        "candidates": [
+                            {
+                                "id": "C0010",
+                                "kind": "new_person",
+                                "branch": "paternal",
+                                "status": "promoted",
+                                "promoted_xref": "@I99@",
+                                "proposed": {"name": "Іван Тестович /Архівний/"},
+                                "evidence_ids": ["E0001"],
+                                "gate_result": {"verdict": "PASS", "checks": []},
+                            },
+                            {
+                                "id": "C0011",
+                                "kind": "new_person",
+                                "branch": "maternal",
+                                "status": "corroborated",
+                                "proposed": {"name": "Петро /Активний/"},
+                                "evidence_ids": ["E0002"],
+                                "gate_result": {"verdict": "PASS", "checks": []},
+                            },
+                        ],
+                        "rejected_matches": [{"candidate_id": "R0001", "name": "Тезка", "reason": "test"}],
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            r = subprocess.run(
+                [sys.executable, str(OUT_DIR / "research_engine.py"), "archive-promoted", "--candidates", str(cands_path), "--archive-path", str(arch_path)],
+                capture_output=True, text=True, encoding="utf-8", check=True,
+            )
+            self.assertIn("ARCHIVED PROMOTED: moved 1 (1 new)", r.stdout)
+            after = json.loads(cands_path.read_text(encoding="utf-8"))
+            self.assertEqual([c["id"] for c in after["candidates"]], ["C0011"])
+            self.assertEqual(len(after["rejected_matches"]), 1)
+            self.assertTrue(arch_path.is_file())
+
+            import research_engine as re_mod
+            arch_ids = re_mod._load_promoted_archive_ids(arch_path)
+            self.assertEqual(arch_ids, {"C0010"})
+            self.assertEqual(re_mod.next_seq_id("C", ["C0005"] + list(arch_ids)), "C0011")
+
+            import lineage_fts_index as fts_mod
+            db_path = d / "fts.sqlite"
+            fts_mod.build_index(d, db_path, force=True)
+            hits = fts_mod.search_index(db_path, "Архівний", limit=5)
+            self.assertTrue(any(h.get("id") == "C0010" for h in hits), f"Expected C0010 in FTS hits: {hits}")
+
+
+class TestPinchtabProbe(unittest.TestCase):
+    def test_indices_pages_and_montage(self) -> None:
+        import pinchtab_probe as pp
+        self.assertEqual(pp.parse_pages_spec("1,5-7,5,20"), [1, 5, 6, 7, 20])
+        self.assertEqual(pp.compute_probe_indices("1-300", 6), [1, 61, 121, 180, 240, 300])
+        self.assertEqual(pp.parse_montage_grid("3x2"), (3, 2))
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow not installed")
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            items = []
+            for n in (1, 50, 100, 150):
+                img = d / f"probe_{n:04d}.jpg"
+                Image.new("RGB", (600, 400), (180, 180, 170)).save(img, format="JPEG")
+                items.append((f"#{n:04d}", img))
+            sheets = pp.build_probe_montages(items, d / "out", cols=2, rows=2, tile_w=320, tile_h=240)
+            self.assertEqual(len(sheets), 1)
+            self.assertTrue(sheets[0].is_file())
+
+    def test_capture_one_url_closes_tab_and_writes_manifest(self) -> None:
+        from unittest import mock
+        import pinchtab_probe as pp
+        calls = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append(cmd)
+            if "nav" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout="tab-123\n", stderr="")
+            if "screenshot" in cmd:
+                out_idx = cmd.index("-o") + 1
+                Path(cmd[out_idx]).write_bytes(b"\xff\xd8\xff\xe0" + b"0" * 128)
+                return subprocess.CompletedProcess(cmd, 0, stdout="ok", stderr="")
+            return subprocess.CompletedProcess(cmd, 0, stdout="ok", stderr="")
+
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(pp.subprocess, "run", side_effect=fake_run):
+            out_file = Path(td) / "probe_0005.jpg"
+            res = pp._capture_one_url("#0005", "https://familysearch.org/test", out_file, "", 30, 1000, 0, 78, 1.0, True)
+            self.assertTrue(res["ok"], res)
+            self.assertTrue(out_file.is_file())
+            self.assertTrue(any("close" in c and "tab-123" in c for c in calls), f"tab not closed: {calls}")
+
+    def test_fs_page_input_ref_and_keyboard_jump(self) -> None:
+        from unittest import mock
+        import pinchtab_probe as pp
+        snap1 = (
+            "e1:button \"Zoom In\"\n"
+            "e18:spinbutton \"Enter number\" val=\"1\"\n"
+            "e19:button \"Zoom In\"\n"
+            "e25:image \"Image 1 of 864\"\n"
+            "e28:heading \"Information\"\n"
+            "e29:button \"Close\"\n"
+        )
+        self.assertEqual(pp._find_fs_page_input_ref(snap1), "e18")
+        self.assertEqual(pp._find_fs_current_page(snap1), 1)
+        self.assertEqual(pp._find_fs_info_close_ref(snap1), "e29")
+        self.assertEqual(pp._find_fs_zoom_in_ref(snap1), "e1")
+        self.assertEqual(pp._find_fs_page_input_ref("e1: button 'Home'\n"), "")
+
+        calls = []
+        current_page = [1]
+        pending_page = [1]
+
+        def fake_run(cmd, **kwargs):
+            calls.append(cmd)
+            if "nav" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout="tab-fs-1\n", stderr="")
+            if "type" in cmd:
+                pending_page[0] = int(cmd[3])
+                return subprocess.CompletedProcess(cmd, 0, stdout="ok", stderr="")
+            if "press" in cmd and "Enter" in cmd:
+                current_page[0] = pending_page[0]
+                return subprocess.CompletedProcess(cmd, 0, stdout="ok", stderr="")
+            if "snap" in cmd:
+                s = snap1.replace('val="1"', f'val="{current_page[0]}"').replace(
+                    "Image 1 of 864", f"Image {current_page[0]} of 864"
+                )
+                return subprocess.CompletedProcess(cmd, 0, stdout=s, stderr="")
+            if "url" in cmd:
+                return subprocess.CompletedProcess(
+                    cmd, 0, stdout=f"https://www.familysearch.org/ark:/61903/3:1:ITEM{current_page[0]}\n", stderr=""
+                )
+            if "screenshot" in cmd:
+                out_idx = cmd.index("-o") + 1
+                Path(cmd[out_idx]).write_bytes(b"\xff\xd8\xff\xe0" + b"0" * 128)
+                return subprocess.CompletedProcess(cmd, 0, stdout="ok", stderr="")
+            return subprocess.CompletedProcess(cmd, 0, stdout="ok", stderr="")
+
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(pp.subprocess, "run", side_effect=fake_run), mock.patch.object(pp.time, "sleep", return_value=None):
+            res = pp._capture_fs_chunk(
+                "https://www.familysearch.org/ark:/61903/3:1:ROOT",
+                [1, 200, 455],
+                Path(td),
+                "probe",
+                "",
+                30,
+                500,
+                0,
+                78,
+                1.0,
+                True,
+                fs_zoom=1,
+                keep_info_panel=False,
+            )
+            self.assertEqual(len(res), 3)
+            self.assertTrue(all(r["ok"] and r["verified"] for r in res), res)
+            self.assertTrue(any(c[:4] == [pp.find_pinchtab_bin(), "set", "viewport", "1920"] for c in calls), calls)
+            self.assertTrue(any(c[:3] == [pp.find_pinchtab_bin(), "click", "e29"] for c in calls), calls)
+            self.assertTrue(any(c[:3] == [pp.find_pinchtab_bin(), "focus", "e18"] for c in calls), calls)
+            self.assertTrue(any(c[:4] == [pp.find_pinchtab_bin(), "type", "e18", "200"] for c in calls), calls)
+            self.assertTrue(any(c[:4] == [pp.find_pinchtab_bin(), "type", "e18", "455"] for c in calls), calls)
+            self.assertTrue(any("close" in c and "tab-fs-1" in c for c in calls), calls)
+
+    def test_fs_collision_detection_and_recovery(self) -> None:
+        from unittest import mock
+        import pinchtab_probe as pp
+        film_a = "https://www.familysearch.org/ark:/61903/3:1:FILMA?view=explore&groupId=TH-111&lang=en"
+        foreign = "https://www.familysearch.org/ark:/61903/3:1:FILMB?view=explore&groupId=TH-999&lang=en"
+        self.assertEqual(pp._extract_fs_group_id(film_a), "TH-111")
+        self.assertTrue(pp._is_tab_hijacked(foreign, "TH-111", film_a))
+        self.assertFalse(pp._is_tab_hijacked(film_a, "TH-111", film_a))
+        self.assertTrue(pp._is_tab_hijacked("https://www.familysearch.org/en/home/portal/", "TH-111", film_a))
+
+        nav_n = [0]
+        url_calls = [0]
+        snap_ok = 'e18:spinbutton "Enter number" val="40"\ne25:image "Image 40 of 100"\n'
+
+        def fake_run(cmd, **kwargs):
+            if "nav" in cmd:
+                nav_n[0] += 1
+                return subprocess.CompletedProcess(cmd, 0, stdout=f"tab-col-{nav_n[0]}\n", stderr="")
+            if "url" in cmd:
+                url_calls[0] += 1
+                if url_calls[0] == 1:
+                    return subprocess.CompletedProcess(cmd, 0, stdout=foreign + "\n", stderr="")
+                return subprocess.CompletedProcess(cmd, 0, stdout=film_a + "\n", stderr="")
+            if "snap" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout=snap_ok, stderr="")
+            if "screenshot" in cmd:
+                out_idx = cmd.index("-o") + 1
+                Path(cmd[out_idx]).write_bytes(b"\xff\xd8\xff\xe0" + b"0" * 128)
+                return subprocess.CompletedProcess(cmd, 0, stdout="ok", stderr="")
+            return subprocess.CompletedProcess(cmd, 0, stdout="ok", stderr="")
+
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(pp.subprocess, "run", side_effect=fake_run), mock.patch.object(pp.time, "sleep", return_value=None):
+            res = pp._capture_fs_chunk(film_a, [40], Path(td), "page", "", 30, 500, 0, 78, 1.0, True, fs_zoom=0, keep_info_panel=True)
+            self.assertEqual(len(res), 1)
+            self.assertTrue(res[0]["ok"], res[0])
+            self.assertTrue(res[0].get("recovered_collision"), res[0])
+            self.assertEqual(nav_n[0], 2, "Expected fresh replacement tab after hijack")
 
 
 if __name__ == "__main__":

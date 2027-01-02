@@ -66,6 +66,7 @@ _READ_DATA_DIR = (
 DEFAULT_GEDCOM = _WRITE_DATA_DIR / "family.ged"
 DEFAULT_EVIDENCE = _WRITE_DATA_DIR / "evidence.jsonl"
 DEFAULT_CANDIDATES = _WRITE_DATA_DIR / "candidates.json"
+DEFAULT_PROMOTED_ARCHIVE = _WRITE_DATA_DIR / "promoted_candidates_archive.jsonl"
 DEFAULT_QUEUE = _WRITE_DATA_DIR / "frontier_queue.json"
 DEFAULT_GAZETTEER = _WRITE_DATA_DIR / "gazetteer_and_variants.md"
 DEFAULT_LOG_MD = _WRITE_DATA_DIR / "research_log.md"
@@ -758,6 +759,8 @@ def cmd_add_evidence(args: argparse.Namespace) -> int:
         with args.evidence_file.open("a", encoding="utf-8", newline="\n") as fh:
             fh.write(json.dumps(item, ensure_ascii=False) + "\n")
     date_info = f" | OS {old_date} -> NS {new_date}" if old_date else ""
+    if not (args.url or "").strip():
+        print("[WARN] add-evidence: --url is empty; attach scan path or URL for full traceability.", file=sys.stderr)
     print(f"ADDED EVIDENCE: {eid} [{args.repo} | grp={args.group}{date_info}]")
     return 0
 
@@ -803,7 +806,8 @@ def _cmd_stage_locked(args: argparse.Namespace, proposed: dict[str, Any], ev_by_
             cand["notes"] = args.notes
         cand["updated_at"] = dt.date.today().isoformat()
     else:
-        cid = next_seq_id("C", [c.get("id", "") for c in cands_data["candidates"]])
+        archived_ids = _load_promoted_archive_ids(args.candidates_file.parent / "promoted_candidates_archive.jsonl")
+        cid = next_seq_id("C", [c.get("id", "") for c in cands_data["candidates"]] + list(archived_ids))
         cand = {
             "id": cid,
             "kind": args.kind,
@@ -1171,7 +1175,7 @@ def cmd_promote(args: argparse.Namespace) -> int:
     proposed = cand.get("proposed") or {}
     if not args.confirm:
         print("\nPREVIEW ONLY (no changes written to GEDCOM). Proposed payload:")
-        print(json.dumps(proposed, ensure_ascii=False, indent=2))
+        print(json.dumps(proposed, ensure_ascii=False, separators=(",", ":")))
         print(f"\nRe-run with --confirm to apply to {args.gedcom}.")
         return 0
 
@@ -1722,11 +1726,23 @@ def cmd_checkpoint(args: argparse.Namespace) -> int:
         ("validate", [py, str(SCRIPT_DIR / "gedcom_tools.py"), "validate", str(args.gedcom)], (0,)),
         ("export-gedcom7", [py, str(SCRIPT_DIR / "gedcom_fix_provenance.py"), str(args.gedcom), "--export-gedcom7", str(args.gedcom.parent / "family_gedcom7.ged")], (0,)),
         ("gate --all", [py, str(SCRIPT_DIR / "research_engine.py"), "gate", "--all"], (0, 2)),
+    ]
+    if args.gedcom.resolve() == DEFAULT_GEDCOM.resolve():
+        steps.append(("archive-promoted", [py, str(SCRIPT_DIR / "research_engine.py"), "archive-promoted"], (0,)))
+    steps.extend([
         ("sync-log", [py, str(SCRIPT_DIR / "research_engine.py"), "sync-log"], (0,)),
         ("redact", [py, str(SCRIPT_DIR / "gedcom_tools.py"), "redact", str(args.gedcom), "exports/family_public.ged"], (0,)),
         ("build_tree", [py, str(SCRIPT_DIR / "build_tree.py")], (0,)),
         ("analyze-reports", [py, str(SCRIPT_DIR / "lineage_analyzer.py"), str(args.gedcom), "--out-dir", "reports"], (0,)),
-    ]
+    ])
+    if args.gedcom.resolve() == DEFAULT_GEDCOM.resolve():
+        for opt_label, opt_script, opt_args in (
+            ("export-notebooklm", SCRIPT_DIR / "export_notebooklm.py", []),
+            ("fts-index", SCRIPT_DIR / "lineage_fts_index.py", ["build", "--data-dir", str(args.gedcom.parent)]),
+            ("resume-brief", SCRIPT_DIR / "generate_resume_brief.py", []),
+        ):
+            if opt_script.is_file():
+                steps.append((opt_label, [py, str(opt_script), *opt_args], (0,)))
     for label, cmd, ok_codes in steps:
         r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", cwd=str(REPO_ROOT))
         if r.returncode not in ok_codes:
@@ -1869,11 +1885,74 @@ def cmd_archive_scopes(args: argparse.Namespace) -> int:
     return 0
 
 
+def _load_promoted_archive_ids(archive_path: Path) -> set[str]:
+    if not archive_path.is_file():
+        return set()
+    ids: set[str] = set()
+    for ln in archive_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        ln = ln.strip()
+        if not ln:
+            continue
+        try:
+            cid = json.loads(ln).get("id")
+            if cid:
+                ids.add(str(cid))
+        except Exception:  # noqa: BLE001
+            pass
+    return ids
+
+
+def cmd_archive_promoted(args: argparse.Namespace) -> int:
+    cands_path: Path = args.candidates
+    archive_path: Path = args.archive_path
+    with _file_lock(cands_path):
+        cands_data = load_candidates(cands_path)
+        all_cands = list(cands_data.get("candidates") or [])
+        promoted = [c for c in all_cands if c.get("status") == "promoted"]
+        active = [c for c in all_cands if c.get("status") != "promoted"]
+        if not promoted:
+            print(f"ARCHIVE PROMOTED: nothing to archive (active={len(active)})")
+            return 0
+        if args.dry_run:
+            print(f"DRY RUN: would archive {len(promoted)} promoted candidate(s) -> {archive_path}; keep {len(active)} active")
+            return 0
+        existing_ids: set[str] = set()
+        existing_lines: list[str] = []
+        if archive_path.is_file():
+            for ln in archive_path.read_text(encoding="utf-8", errors="replace").splitlines():
+                ln = ln.strip()
+                if not ln:
+                    continue
+                existing_lines.append(ln)
+                try:
+                    cid = json.loads(ln).get("id")
+                    if cid:
+                        existing_ids.add(str(cid))
+                except Exception:  # noqa: BLE001
+                    pass
+        before_kb = cands_path.stat().st_size / 1024 if cands_path.is_file() else 0.0
+        added = 0
+        for c in promoted:
+            cid = str(c.get("id") or "")
+            if cid not in existing_ids:
+                existing_ids.add(cid)
+                existing_lines.append(json.dumps(c, ensure_ascii=False))
+                added += 1
+        archive_path.parent.mkdir(parents=True, exist_ok=True)
+        _atomic_write_text(archive_path, "\n".join(existing_lines) + "\n")
+        cands_data["candidates"] = active
+        save_candidates(cands_path, cands_data)
+        after_kb = cands_path.stat().st_size / 1024 if cands_path.is_file() else 0.0
+        print(f"ARCHIVED PROMOTED: moved {len(promoted)} ({added} new) -> {archive_path}; candidates.json {before_kb:.1f} KB -> {after_kb:.1f} KB; remaining={len(active)}")
+    return 0
+
+
 def cmd_sync_log(args: argparse.Namespace) -> int:
     queue = load_queue(args.queue)
     cands_data = load_candidates(args.candidates)
     open_c = sum(1 for c in cands_data["candidates"] if c.get("status") not in ("promoted", "rejected-match"))
     prom_c = sum(1 for c in cands_data["candidates"] if c.get("status") == "promoted")
+    prom_c += len(_load_promoted_archive_ids(args.candidates.parent / "promoted_candidates_archive.jsonl"))
     rej_c = len(cands_data["rejected_matches"])
 
     lines = [
@@ -2074,6 +2153,12 @@ def build_parser() -> argparse.ArgumentParser:
     pas.add_argument("--queue", type=Path, default=DEFAULT_QUEUE)
     pas.add_argument("--dry-run", action="store_true")
     pas.set_defaults(func=cmd_archive_scopes)
+
+    pap = sub.add_parser("archive-promoted", help="Archive promoted candidates to JSONL to keep candidates.json compact")
+    pap.add_argument("--candidates", type=Path, default=DEFAULT_CANDIDATES)
+    pap.add_argument("--archive-path", type=Path, default=DEFAULT_PROMOTED_ARCHIVE)
+    pap.add_argument("--dry-run", action="store_true")
+    pap.set_defaults(func=cmd_archive_promoted)
 
     return p
 

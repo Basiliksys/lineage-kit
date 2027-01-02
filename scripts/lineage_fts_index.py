@@ -183,12 +183,19 @@ def dm_tokens_for_text(text: str) -> str:
 
 def compute_sources_fingerprint(data_dir: Path) -> str:
     h = hashlib.sha256()
-    h.update(b"schema_v2_dual_fts_dm|")
-    for name in ("evidence.jsonl", "candidates.json", "frontier_queue.json", "research_log.md", "gazetteer_and_variants.md"):
+    h.update(b"schema_v3_dual_fts_dm_inbox|")
+    for name in ("evidence.jsonl", "candidates.json", "promoted_candidates_archive.jsonl", "frontier_queue.json", "research_log.md", "gazetteer_and_variants.md"):
         fp = data_dir / name
         if fp.is_file():
             st = fp.stat()
             h.update(f"{name}:{st.st_size}:{st.st_mtime_ns}|".encode("utf-8"))
+    inbox_dir = data_dir.parent / "inbox"
+    if inbox_dir.is_dir():
+        for fname in ("findings.md", "findings_archive.md"):
+            for fmd in sorted(inbox_dir.glob(f"*/{fname}")):
+                if fmd.is_file():
+                    st = fmd.stat()
+                    h.update(f"inbox/{fmd.parent.name}/{fname}:{st.st_size}:{st.st_mtime_ns}|".encode("utf-8"))
     return h.hexdigest()[:16]
 
 
@@ -242,6 +249,30 @@ def iter_records(data_dir: Path) -> list[tuple[str, str, str, str, str]]:
             )
             rows.append(("candidate", cid, title, body, meta))
 
+    prom_arch = data_dir / "promoted_candidates_archive.jsonl"
+    if prom_arch.is_file():
+        for raw in prom_arch.read_text(encoding="utf-8", errors="replace").splitlines():
+            if not raw.strip():
+                continue
+            try:
+                c = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            cid = str(c.get("id") or "")
+            prop = c.get("proposed") or {}
+            title = f"{c.get('kind', '')} | {prop.get('name', '')} | {c.get('branch', '')}".strip(" |")
+            body = f"{json.dumps(prop, ensure_ascii=False)} {c.get('notes', '')}"
+            meta = json.dumps(
+                {
+                    "status": c.get("status"),
+                    "verdict": (c.get("gate_result") or {}).get("verdict"),
+                    "evidence_ids": c.get("evidence_ids"),
+                    "promoted_xref": c.get("promoted_xref"),
+                },
+                ensure_ascii=False,
+            )
+            rows.append(("candidate", cid, title, body, meta))
+
     fq_path = data_dir / "frontier_queue.json"
     if fq_path.is_file():
         fq = json.loads(fq_path.read_text(encoding="utf-8", errors="replace"))
@@ -269,6 +300,29 @@ def iter_records(data_dir: Path) -> list[tuple[str, str, str, str, str]]:
                     continue
                 first_line = sec.splitlines()[0].lstrip("# ").strip()
                 rows.append((dtype, f"{dtype.upper()}-{idx:03d}", first_line, sec[:2500], json.dumps({"file": md_name})))
+
+    inbox_dir = data_dir.parent / "inbox"
+    if inbox_dir.is_dir():
+        for fname in ("findings.md", "findings_archive.md"):
+            for fmd in sorted(inbox_dir.glob(f"*/{fname}")):
+                if not fmd.is_file():
+                    continue
+                chat_name = fmd.parent.name
+                text = fmd.read_text(encoding="utf-8", errors="replace")
+                sections = re.split(r"(?=^##\s+)", text, flags=re.M)
+                prefix = "arch" if fname == "findings_archive.md" else "s"
+                for idx, sec in enumerate(sections, 1):
+                    sec = sec.strip()
+                    if len(sec) < 40:
+                        continue
+                    heading = sec.splitlines()[0].lstrip("# ").strip()[:120]
+                    rows.append((
+                        "inbox_finding",
+                        f"{chat_name}#{prefix}{idx}",
+                        f"{chat_name}: {heading}",
+                        sec[:2500],
+                        json.dumps({"file": f"inbox/{chat_name}/{fname}", "chat": chat_name}, ensure_ascii=False),
+                    ))
     return rows
 
 

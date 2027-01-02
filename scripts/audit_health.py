@@ -178,10 +178,21 @@ def run_audit(data_dir: Path, repo_root: Path) -> dict[str, Any]:
         ev_text = ev_path.read_text(encoding="utf-8")
         evs = [json.loads(l) for l in ev_text.splitlines() if l.strip()]
         empty_url = sum(1 for e in evs if not str(e.get("url_or_scan") or "").strip())
+        _HIST_FIELDS = ("date_old_style", "date_new_style", "verbatim_quote", "notes", "citation")
+        _ISO_AUDIT_DATE_RE = re.compile(r"\b202[5-9]-\d{2}-\d{2}\b")
         recent_yrs = sum(
             1
             for e in evs
-            if any(y != datetime.now().year for y in (int(x) for x in re.findall(r"\b(19[5-9]\d|20[0-2]\d)\b", json.dumps(e, ensure_ascii=False))))
+            if any(
+                y != datetime.now().year
+                for y in (
+                    int(x)
+                    for x in re.findall(
+                        r"\b(19[5-9]\d|20[0-2]\d)\b",
+                        _ISO_AUDIT_DATE_RE.sub("", " ".join(str(e.get(k) or "") for k in _HIST_FIELDS)),
+                    )
+                )
+            )
         )
         transfer_hits = sum(1 for e in evs if TRANSFER_NOTE_RE.search(json.dumps(e, ensure_ascii=False)))
         stem_pat = build_living_stem_regex(living_names)
@@ -204,12 +215,23 @@ def run_audit(data_dir: Path, repo_root: Path) -> dict[str, Any]:
 
     # 3. Candidates audit
     cand_path = data_dir / "candidates.json"
+    all_cands: list[dict[str, Any]] = []
     if cand_path.is_file():
-        cands = json.loads(cand_path.read_text(encoding="utf-8")).get("candidates", [])
+        all_cands.extend(json.loads(cand_path.read_text(encoding="utf-8")).get("candidates", []))
+    prom_arch_path = data_dir / "promoted_candidates_archive.jsonl"
+    if prom_arch_path.is_file():
+        for ln in prom_arch_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            ln = ln.strip()
+            if ln:
+                try:
+                    all_cands.append(json.loads(ln))
+                except json.JSONDecodeError:
+                    pass
+    if all_cands or cand_path.is_file():
         prom_warn = sum(
-            1 for c in cands if c.get("status") == "promoted" and (c.get("gate_result") or {}).get("verdict") == "WARN"
+            1 for c in all_cands if c.get("status") == "promoted" and (c.get("gate_result") or {}).get("verdict") == "WARN"
         )
-        stats["candidates"] = {"total": len(cands), "promoted_warn": prom_warn}
+        stats["candidates"] = {"total": len(all_cands), "promoted_warn": prom_warn}
         if prom_warn:
             findings.append({"level": "P1", "area": "candidates.json", "msg": f"{prom_warn} promoted candidate(s) have gate verdict WARN"})
 
